@@ -205,6 +205,138 @@ export function ChamadaEmAndamento({
   );
 }
 
+// --------------------------------------------- lado do visitante: chamando
+
+function Circulo({ texto }: { texto: string }) {
+  return (
+    <span className="flex h-28 w-28 items-center justify-center rounded-full bg-white/15 text-3xl font-semibold text-white">
+      {texto}
+    </span>
+  );
+}
+
+function BotaoEncerrar({
+  rotulo,
+  aoTocar,
+}: {
+  rotulo: string;
+  aoTocar: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={aoTocar}
+      className="flex flex-col items-center gap-2"
+    >
+      <span className="flex h-20 w-20 rotate-[135deg] items-center justify-center rounded-full bg-red-600 text-3xl text-white shadow-lg transition active:scale-95">
+        ✆
+      </span>
+      <span className="text-sm font-medium text-white/70">{rotulo}</span>
+    </button>
+  );
+}
+
+export function ChamadaSaindo({
+  setor,
+  segundos,
+  aoCancelar,
+}: {
+  setor: string;
+  segundos: number;
+  aoCancelar: () => void;
+}) {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Chamando ${setor}`}
+      className="fixed inset-0 z-50 flex flex-col items-center bg-[#0b1726] px-6 pb-12 pt-12"
+    >
+      <div className="flex flex-1 flex-col items-center justify-center gap-5">
+        <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.2em] text-white/55">
+          <span className="relative flex h-2.5 w-2.5">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-brand" />
+          </span>
+          Chamando
+        </p>
+        <Circulo texto={setor.slice(0, 2).toUpperCase()} />
+        <h1 className="text-center text-3xl font-semibold tracking-tight text-white">
+          {setor}
+        </h1>
+        <p className="text-base text-white/65">Aguarde no portão</p>
+        <p className="text-sm tabular-nums text-white/40">
+          chamando há {relogio(segundos)}
+        </p>
+      </div>
+
+      <div className="mt-8 shrink-0">
+        <BotaoEncerrar rotulo="Cancelar" aoTocar={aoCancelar} />
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------- lado do visitante: em conversa
+
+export function ConversaVisitante({
+  setor,
+  segundos,
+  mudo,
+  semMicrofone,
+  aoAlternarMudo,
+  aoEncerrar,
+}: {
+  setor: string;
+  segundos: number;
+  mudo: boolean;
+  semMicrofone: boolean;
+  aoAlternarMudo: () => void;
+  aoEncerrar: () => void;
+}) {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Em conversa com ${setor}`}
+      className="fixed inset-0 z-50 flex flex-col items-center bg-[#0b1726] px-6 pb-12 pt-12"
+    >
+      <div className="flex flex-1 flex-col items-center justify-center gap-5">
+        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-400">
+          {setor} atendeu
+        </p>
+        <Circulo texto={setor.slice(0, 2).toUpperCase()} />
+        <h1 className="text-center text-2xl font-semibold tracking-tight text-white">
+          Fale agora
+        </h1>
+        <p className="max-w-xs text-center text-base text-white/65">
+          Aproxime o celular do rosto e diga o que você precisa.
+        </p>
+        <p className="text-sm tabular-nums text-white/40">{relogio(segundos)}</p>
+
+        {semMicrofone && (
+          <p className="max-w-sm rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-200">
+            Seu microfone não foi liberado: você ouve, mas não é ouvido.
+          </p>
+        )}
+      </div>
+
+      <div className="mt-8 flex shrink-0 flex-col items-center gap-5">
+        {!semMicrofone && (
+          <button
+            type="button"
+            onClick={aoAlternarMudo}
+            className="rounded-xl border border-white/20 px-6 py-3 text-sm font-semibold text-white/80 transition active:scale-[0.99]"
+          >
+            {mudo ? "Ativar microfone" : "Silenciar microfone"}
+          </button>
+        )}
+        <BotaoEncerrar rotulo="Encerrar" aoTocar={aoEncerrar} />
+      </div>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------ confirmação
 
 export function PortaoLiberado({

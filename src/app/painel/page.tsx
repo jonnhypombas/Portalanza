@@ -58,6 +58,9 @@ export default function Painel() {
   const [inicioConversa, setInicioConversa] = useState<number | null>(null);
   const [mudo, setMudo] = useState(false);
   const [liberada, setLiberada] = useState<Visita | null>(null);
+  // Visitas em que o próprio visitante desligou: param de tocar na hora,
+  // sem esperar o banco confirmar o cancelamento.
+  const [desistiram, setDesistiram] = useState<string[]>([]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const conexaoRef = useRef<RTCPeerConnection | null>(null);
@@ -108,7 +111,10 @@ export default function Painel() {
 
   const chamandoVoce = funcionario
     ? visitas.filter(
-        (v) => v.status === "chamando" && v.setor_id === funcionario.setor_id,
+        (v) =>
+          v.status === "chamando" &&
+          v.setor_id === funcionario.setor_id &&
+          !desistiram.includes(v.id),
       )
     : [];
   const outrasChamadas = funcionario
@@ -157,7 +163,16 @@ export default function Painel() {
     };
   }, []);
 
-  async function aoReceberSinal(sinal: Sinal) {
+  async function aoReceberSinal(sinal: Sinal, visita: Visita) {
+    // O visitante desligou: a tela de conversa sai na hora e a chamada
+    // não volta a tocar, porque ele também cancelou a visita no banco.
+    if (sinal.tipo === "encerrada") {
+      setDesistiram((atuais) => [...atuais, visita.id]);
+      desligar(false);
+      void recarregar();
+      return;
+    }
+
     const conexao = conexaoRef.current;
     if (!conexao) return;
 
@@ -176,10 +191,7 @@ export default function Painel() {
       } else {
         candidatosRef.current.push(sinal.candidato);
       }
-      return;
     }
-
-    if (sinal.tipo === "encerrada") desligar(false);
   }
 
   async function aceitar(visita: Visita) {
@@ -193,7 +205,9 @@ export default function Painel() {
     microfoneRef.current = microfone;
     if (!microfone) setEstadoVoz("sem-voz");
 
-    const canal = abrirCanal(visita.id, (sinal) => void aoReceberSinal(sinal));
+    const canal = abrirCanal(visita.id, (sinal) => {
+      void aoReceberSinal(sinal, visita);
+    });
     canalRef.current = canal;
 
     const conexao = criarConexao({

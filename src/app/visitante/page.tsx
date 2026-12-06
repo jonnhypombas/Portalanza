@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Cabecalho } from "@/components/Cabecalho";
 import { SETORES, type Setor } from "@/lib/setores";
-import { criarVisita, statusDaVisita } from "@/lib/portaria";
+import { cancelarVisita, criarVisita, statusDaVisita } from "@/lib/portaria";
+import { ChamadaSaindo, ConversaVisitante } from "@/components/TelaChamada";
+import { tocarChamando, type Toque } from "@/lib/toque";
 import {
   abrirCanal,
   capturarMicrofone,
@@ -40,9 +42,12 @@ export default function Visitante() {
   const [motivo, setMotivo] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
-  const [segundos, setSegundos] = useState(0);
   const [atendido, setAtendido] = useState(false);
   const [microfoneLiberado, setMicrofoneLiberado] = useState(true);
+  const [mudo, setMudo] = useState(false);
+  const [agora, setAgora] = useState(0);
+  const [inicioChamada, setInicioChamada] = useState<number | null>(null);
+  const [inicioConversa, setInicioConversa] = useState<number | null>(null);
 
   const visitaId = useRef<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -50,8 +55,33 @@ export default function Visitante() {
   const canalRef = useRef<Canal | null>(null);
   const microfoneRef = useRef<MediaStream | null>(null);
   const candidatosRef = useRef<RTCIceCandidateInit[]>([]);
+  const toqueRef = useRef<Toque | null>(null);
 
-  const encerrarVoz = useCallback(() => {
+  // Relógio de meio segundo, para os contadores das telas de chamada.
+  useEffect(() => {
+    const intervalo = window.setInterval(() => setAgora(Date.now()), 500);
+    return () => window.clearInterval(intervalo);
+  }, []);
+
+  // "Tuut… tuut" enquanto ninguém atende.
+  const chamandoAgora = etapa === "chamando" && !atendido;
+  useEffect(() => {
+    if (chamandoAgora && !toqueRef.current) toqueRef.current = tocarChamando();
+    if (!chamandoAgora && toqueRef.current) {
+      toqueRef.current.parar();
+      toqueRef.current = null;
+    }
+  }, [chamandoAgora]);
+
+  useEffect(() => () => toqueRef.current?.parar(), []);
+
+  /**
+   * Desliga a voz. `avisarOutroLado` manda o sinal de "desliguei", para a
+   * tela de quem atendeu sair da conversa junto — é o que faz a chamada
+   * terminar nos dois aparelhos, e não só neste.
+   */
+  const encerrarVoz = useCallback((avisarOutroLado = false) => {
+    if (avisarOutroLado) canalRef.current?.enviar({ tipo: "encerrada" });
     encerrarConexao(conexaoRef.current, microfoneRef.current);
     canalRef.current?.fechar();
     conexaoRef.current = null;
@@ -60,7 +90,24 @@ export default function Visitante() {
     candidatosRef.current = [];
     if (audioRef.current) audioRef.current.srcObject = null;
     setAtendido(false);
+    setInicioConversa(null);
+    setMudo(false);
   }, []);
+
+  function alternarMudo() {
+    const novoMudo = !mudo;
+    microfoneRef.current
+      ?.getAudioTracks()
+      .forEach((faixa) => (faixa.enabled = !novoMudo));
+    setMudo(novoMudo);
+  }
+
+  async function cancelar() {
+    const id = visitaId.current;
+    encerrarVoz(true);
+    if (id) await cancelarVisita(id);
+    recomeçar();
+  }
 
   useEffect(() => () => encerrarVoz(), [encerrarVoz]);
 
@@ -71,8 +118,6 @@ export default function Visitante() {
     const inicio = Date.now();
     const intervalo = window.setInterval(async () => {
       const passados = Math.floor((Date.now() - inicio) / 1000);
-      setSegundos(passados);
-
       const status = await statusDaVisita(visitaId.current!);
       if (status === "dentro") {
         encerrarVoz();
@@ -91,11 +136,13 @@ export default function Visitante() {
   async function aoReceberSinal(sinal: Sinal) {
     if (sinal.tipo === "atendida") {
       setAtendido(true);
+      setInicioConversa((atual) => atual ?? Date.now());
       return;
     }
 
     if (sinal.tipo === "oferta") {
       setAtendido(true);
+      setInicioConversa((atual) => atual ?? Date.now());
       const conexao = criarConexao({
         microfone: microfoneRef.current,
         aoGerarCandidato: (candidato) =>
@@ -146,8 +193,9 @@ export default function Visitante() {
     setEmpresa("");
     setTelefone("");
     setMotivo("");
-    setSegundos(0);
     setErro("");
+    setInicioChamada(null);
+    setInicioConversa(null);
   }
 
   async function chamar(evento: React.FormEvent) {
@@ -177,8 +225,9 @@ export default function Visitante() {
 
     visitaId.current = id;
     canalRef.current = abrirCanal(id, (sinal) => void aoReceberSinal(sinal));
-    setSegundos(0);
     setAtendido(false);
+    setInicioChamada(Date.now());
+    setInicioConversa(null);
     setEnviando(false);
     setEtapa("chamando");
   }
@@ -302,49 +351,28 @@ export default function Visitante() {
         </>
       )}
 
-      {etapa === "chamando" && setor && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
-          {atendido ? (
-            <>
-              <span className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-600 text-3xl text-white">
-                ♪
-              </span>
-              <div aria-live="polite">
-                <h1 className="text-2xl font-semibold tracking-tight">
-                  {setor.nome} atendeu
-                </h1>
-                <p className="mt-2 text-base text-foreground/70">
-                  Fale agora, aproximando o celular do rosto.
-                </p>
-                {!microfoneLiberado && (
-                  <p className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    Seu microfone não foi liberado — você ouve, mas não é
-                    ouvido.
-                  </p>
-                )}
-              </div>
-            </>
-          ) : (
-            <>
-              <span className="relative flex h-20 w-20 items-center justify-center">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand/30" />
-                <span className="relative inline-flex h-16 w-16 rounded-full bg-brand" />
-              </span>
-              <div aria-live="polite">
-                <h1 className="text-2xl font-semibold tracking-tight">
-                  Chamando {setor.nome}…
-                </h1>
-                <p className="mt-2 text-base text-foreground/70">
-                  Aguarde no portão. A resposta aparece nesta tela.
-                </p>
-                <p className="mt-3 text-sm tabular-nums text-foreground/45">
-                  {segundos}s
-                </p>
-              </div>
-            </>
-          )}
-        </div>
-      )}
+      {etapa === "chamando" &&
+        setor &&
+        (atendido ? (
+          <ConversaVisitante
+            setor={setor.nome}
+            segundos={
+              inicioConversa ? Math.floor((agora - inicioConversa) / 1000) : 0
+            }
+            mudo={mudo}
+            semMicrofone={!microfoneLiberado}
+            aoAlternarMudo={alternarMudo}
+            aoEncerrar={() => void cancelar()}
+          />
+        ) : (
+          <ChamadaSaindo
+            setor={setor.nome}
+            segundos={
+              inicioChamada ? Math.floor((agora - inicioChamada) / 1000) : 0
+            }
+            aoCancelar={() => void cancelar()}
+          />
+        ))}
 
       {etapa === "autorizado" && setor && (
         <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
@@ -407,7 +435,7 @@ export default function Visitante() {
             <button
               type="button"
               onClick={() => {
-                setSegundos(0);
+                setInicioChamada(Date.now());
                 setEtapa("chamando");
               }}
               className={botaoPrimario}

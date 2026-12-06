@@ -11,7 +11,12 @@
 
 import { supabase } from "./supabase";
 
-export type StatusVisita = "chamando" | "recusada" | "dentro" | "saiu";
+export type StatusVisita =
+  | "chamando"
+  | "recusada"
+  | "dentro"
+  | "saiu"
+  | "cancelada";
 
 export type Visita = {
   id: string;
@@ -105,6 +110,18 @@ export async function statusDaVisita(id: string): Promise<StatusVisita | null> {
   const { data, error } = await supabase.rpc("status_da_visita", { p_id: id });
   if (error) return null;
   return (data as StatusVisita | null) ?? null;
+}
+
+/**
+ * O visitante desiste da chamada. É a única alteração que ele pode fazer
+ * no banco, e só funciona enquanto a visita está em "chamando".
+ *
+ * Vai pela função cancelar_visita pelo mesmo motivo que a consulta de
+ * status: sem política de leitura, um UPDATE direto não acha a linha.
+ */
+export async function cancelarVisita(id: string) {
+  const { error } = await supabase.rpc("cancelar_visita", { p_id: id });
+  return error?.message ?? null;
 }
 
 export async function listarVisitas(): Promise<Visita[]> {

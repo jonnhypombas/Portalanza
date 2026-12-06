@@ -58,11 +58,18 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
 - Duas tabelas: `funcionarios` (ligada a `auth.users`) e `visitas`.
   Uma visita passa por `chamando` → `dentro` ou `recusada`, e de `dentro` para
   `saiu` quando alguém libera a saída. Quem está na obra é quem está `dentro`.
+  Se o visitante desiste antes de atenderem, vira `cancelada`.
 - O visitante **não tem login**. Ele só pode inserir uma visita com status
   `chamando`, e acompanha a própria pela função `status_da_visita`, que devolve
   só o status. Nunca dê a `anon` permissão de leitura na tabela `visitas`:
   é por isso que o id da visita é sorteado no aparelho do visitante, em vez de
   pedir o registro de volta ao banco depois de gravar.
+- Pelo mesmo motivo, **toda ação do visitante no banco passa por função**, nunca
+  por política de RLS: o Postgres só deixa um `UPDATE` com `WHERE` alterar
+  linhas que o usuário também consegue ler, então uma política de update para
+  `anon` responde 204 e não muda nada (foi o que aconteceu em
+  `0003_politica_cancelar_visita.sql`, corrigido em `0004`). Hoje são duas
+  funções `security definer`: `status_da_visita` e `cancelar_visita`.
 - Chaves no código: `NEXT_PUBLIC_SUPABASE_URL` e
   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, já configuradas na Vercel e em
   `.env.local`. São publicáveis de propósito; quem protege os dados é o RLS.
@@ -77,11 +84,19 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   estar pronta quando atenderem. Negar não impede a chamada.
 - O painel toca e vibra enquanto houver chamada para o setor da pessoa logada
   (`src/lib/toque.ts`, som gerado no navegador, sem arquivo).
-- A chamada toma a tela inteira, como um telefone tocando
-  (`src/components/TelaChamada.tsx`): nome, empresa, motivo, tempo tocando e os
-  botões redondos de aceitar e recusar. Aceita, a mesma tela vira a conversa,
-  com o botão de abrir o portão dentro dela. Havendo duas chamadas, a mais
-  antiga ocupa a tela e as outras esperam.
+- A chamada toma a tela inteira **dos dois lados**
+  (`src/components/TelaChamada.tsx`), como um telefone:
+  - funcionário: `ChamadaRecebida` (nome, empresa, motivo, tempo tocando,
+    botões redondos de aceitar e recusar) → `ChamadaEmAndamento` (conversa,
+    com o botão de abrir o portão dentro dela);
+  - visitante: `ChamadaSaindo` (setor chamado, "chamando há", botão vermelho de
+    cancelar, com o "tuut… tuut" de `tocarChamando`) → `ConversaVisitante`
+    ("{setor} atendeu", tempo, mudo, encerrar).
+  Havendo duas chamadas, a mais antiga ocupa a tela e as outras esperam.
+- Desligar vale para os dois aparelhos: quem desliga manda o sinal `encerrada`
+  pelo canal, e a tela do outro sai da conversa junto. Quando é o visitante que
+  desliga, ele também marca a visita como `cancelada`, e o painel guarda o id em
+  `desistiram` para não voltar a tocar enquanto o banco não confirma.
 - **Só há servidores STUN.** Em redes fechadas os aparelhos podem não se
   conectar e a voz falha; a tela avisa e oferece o botão de ligar por telefone.
   A correção é contratar um servidor TURN e acrescentá-lo a `SERVIDORES_ICE`.
