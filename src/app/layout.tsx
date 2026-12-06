@@ -16,6 +16,19 @@ export const metadata: Metadata = {
   title: "Portalanza — Portaria da obra",
   description:
     "Entrada da obra sem porteiro: funcionário entra por reconhecimento, visitante chama direto quem precisa.",
+  applicationName: "Portalanza",
+  appleWebApp: {
+    capable: true,
+    title: "Portalanza",
+    statusBarStyle: "default",
+  },
+  icons: {
+    icon: [
+      { url: "/icone-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icone-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
 };
 
 export const viewport: Viewport = {
