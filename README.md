@@ -41,3 +41,7 @@ Para criar uma nova rota, adicione uma pasta em `src/app` com um `page.tsx` dent
 ## Variáveis de ambiente
 
 Coloque as variáveis locais em `.env.local` (já ignorado pelo git). Variáveis que o navegador precisa ler devem começar com `NEXT_PUBLIC_`.
+
+## Primeiros passos
+
+Se você nunca rodou um projeto Node no seu computador, siga o guia passo a passo em [COMO-RODAR.md](COMO-RODAR.md).
