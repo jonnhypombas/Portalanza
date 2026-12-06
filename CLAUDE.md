@@ -97,9 +97,29 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   pelo canal, e a tela do outro sai da conversa junto. Quando é o visitante que
   desliga, ele também marca a visita como `cancelada`, e o painel guarda o id em
   `desistiram` para não voltar a tocar enquanto o banco não confirma.
-- **Só há servidores STUN.** Em redes fechadas os aparelhos podem não se
-  conectar e a voz falha; a tela avisa e oferece o botão de ligar por telefone.
-  A correção é contratar um servidor TURN e acrescentá-lo a `SERVIDORES_ICE`.
+- **Falta um servidor TURN, e isso é a causa provável de "não sai o áudio".**
+  O STUN só diz a cada celular qual é o próprio endereço público. No 4G das
+  operadoras brasileiras milhares de clientes dividem o mesmo IP (CGNAT), e
+  dois celulares nessa situação não conseguem falar direto: a conexão fica em
+  `connecting` e depois `failed`, mesmo com o microfone autorizado. Quem
+  resolve é um TURN, que fica no meio e repassa o áudio.
+  - O código já está pronto para receber um: basta definir na Vercel
+    `NEXT_PUBLIC_TURN_URL`, `NEXT_PUBLIC_TURN_USUARIO` e
+    `NEXT_PUBLIC_TURN_SENHA` e publicar de novo. Sem elas, só STUN.
+  - Serviço gratuito exige conta (Metered Open Relay, Cloudflare Realtime),
+    então essa parte depende do usuário criar a conta.
+  - Teste rápido que dispensa TURN: os dois celulares no **mesmo Wi-Fi**. Se
+    funcionar ali e falhar no 4G, está confirmado que o que falta é o TURN.
+- **Autoplay do iPhone:** `ligarAudio` tenta tocar e devolve false quando o
+  navegador recusa; as telas então mostram o botão "Toque aqui para ouvir".
+  Nunca chame `audio.play()` sem tratar a recusa.
+- **iPhone joga o áudio de WebRTC no fone de ouvido do aparelho**, não no
+  alto-falante. Por isso a tela do visitante manda encostar o celular no
+  ouvido: segurando longe do rosto, parece que não tem som.
+- `/teste-de-voz` é a página de diagnóstico para rodar no celular de quem está
+  com problema: alto-falante, microfone (com medidor de nível) e rede (conta
+  candidatos ICE `host`/`srflx`/`relay`). No fim dá um código curto no formato
+  `SOM:ok MIC:ok REDE:2/1/0 TURN:nao` para a pessoa repassar.
 - Só toca com o painel aberto. Tocar com o app fechado depende de notificação
   (Web Push), ainda não implementada.
 

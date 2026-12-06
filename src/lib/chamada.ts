@@ -5,9 +5,15 @@
  * usado para os dois se encontrarem: as mensagens de combinação trafegam
  * por um canal do Supabase Realtime com o nome da visita.
  *
- * Limite conhecido: só há servidores STUN. Em redes muito fechadas, os
- * dois aparelhos podem não conseguir falar direto e a voz não conecta.
- * A correção é contratar um servidor TURN, que repassa o áudio.
+ * O servidor STUN só ensina cada celular a descobrir o próprio endereço na
+ * internet. Quando os dois estão em redes fechadas — e o 4G das operadoras
+ * brasileiras é uma delas, porque milhares de clientes dividem o mesmo IP —
+ * isso não basta e a voz não conecta. Quem resolve é um servidor TURN, que
+ * fica no meio e repassa o áudio.
+ *
+ * O TURN é opcional e entra por variável de ambiente, sem mexer no código:
+ * NEXT_PUBLIC_TURN_URL, NEXT_PUBLIC_TURN_USUARIO e NEXT_PUBLIC_TURN_SENHA.
+ * Com elas configuradas na Vercel, a próxima publicação já usa o servidor.
  */
 
 import { supabase } from "./supabase";
@@ -24,15 +30,31 @@ export type Canal = {
   fechar: () => void;
 };
 
-const SERVIDORES_ICE: RTCIceServer[] = [
-  {
-    urls: [
-      "stun:stun.l.google.com:19302",
-      "stun:stun1.l.google.com:19302",
-      "stun:stun.cloudflare.com:3478",
-    ],
-  },
-];
+const SERVIDORES_STUN: RTCIceServer = {
+  urls: [
+    "stun:stun.l.google.com:19302",
+    "stun:stun1.l.google.com:19302",
+    "stun:stun.cloudflare.com:3478",
+  ],
+};
+
+const turnUrl = process.env.NEXT_PUBLIC_TURN_URL?.trim();
+const turnUsuario = process.env.NEXT_PUBLIC_TURN_USUARIO?.trim();
+const turnSenha = process.env.NEXT_PUBLIC_TURN_SENHA?.trim();
+
+/** Há um servidor de retransmissão configurado? */
+export const temTurn = Boolean(turnUrl && turnUsuario && turnSenha);
+
+export const SERVIDORES_ICE: RTCIceServer[] = temTurn
+  ? [
+      SERVIDORES_STUN,
+      {
+        urls: turnUrl!.split(",").map((u) => u.trim()),
+        username: turnUsuario,
+        credential: turnSenha,
+      },
+    ]
+  : [SERVIDORES_STUN];
 
 /** Canal de combinação da chamada, um por visita. */
 export function abrirCanal(
@@ -112,6 +134,93 @@ export function criarConexao({
   };
 
   return conexao;
+}
+
+/**
+ * Põe o áudio do outro lado para tocar. Devolve false quando o celular
+ * recusa tocar sozinho (política de autoplay do iPhone) — nesse caso a tela
+ * precisa oferecer um botão, porque só um toque da pessoa libera o som.
+ */
+export async function ligarAudio(
+  elemento: HTMLAudioElement | null,
+  faixa: MediaStream,
+): Promise<boolean> {
+  if (!elemento) return false;
+  elemento.srcObject = faixa;
+  elemento.volume = 1;
+  elemento.muted = false;
+  try {
+    await elemento.play();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export type Diagnostico = {
+  /** Endereço do aparelho dentro da própria rede. Sempre aparece. */
+  local: number;
+  /** Endereço público visto pela internet. Falta = nem o STUN respondeu. */
+  publico: number;
+  /** Caminho pelo retransmissor. Sem isto, 4G com 4G costuma falhar. */
+  retransmissor: number;
+  /** Primeiro erro de rede, quando houver. */
+  erro: string | null;
+};
+
+/**
+ * Checa o que este celular consegue na rede em que está, sem precisar de
+ * ninguém do outro lado: é o teste da página /teste-de-voz.
+ */
+export function testarRede(segundos = 8): Promise<Diagnostico> {
+  return new Promise((resolver) => {
+    const resultado: Diagnostico = {
+      local: 0,
+      publico: 0,
+      retransmissor: 0,
+      erro: null,
+    };
+
+    let conexao: RTCPeerConnection;
+    try {
+      conexao = new RTCPeerConnection({ iceServers: SERVIDORES_ICE });
+    } catch {
+      resultado.erro = "Este navegador não faz chamadas de voz.";
+      resolver(resultado);
+      return;
+    }
+
+    conexao.addTransceiver("audio", { direction: "recvonly" });
+
+    conexao.onicecandidate = (evento) => {
+      const tipo = evento.candidate?.type;
+      if (tipo === "host") resultado.local += 1;
+      if (tipo === "srflx" || tipo === "prflx") resultado.publico += 1;
+      if (tipo === "relay") resultado.retransmissor += 1;
+    };
+
+    conexao.onicecandidateerror = (evento) => {
+      const e = evento as RTCPeerConnectionIceErrorEvent;
+      if (!resultado.erro) resultado.erro = `${e.errorCode} ${e.errorText}`;
+    };
+
+    const terminar = () => {
+      conexao.onicecandidate = null;
+      conexao.onicecandidateerror = null;
+      conexao.close();
+      resolver(resultado);
+    };
+
+    window.setTimeout(terminar, segundos * 1000);
+
+    void conexao
+      .createOffer()
+      .then((oferta) => conexao.setLocalDescription(oferta))
+      .catch(() => {
+        resultado.erro = "Não foi possível iniciar o teste.";
+        terminar();
+      });
+  });
 }
 
 export function encerrarConexao(

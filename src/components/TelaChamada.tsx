@@ -111,6 +111,8 @@ type PropsEmChamada = {
   segundos: number;
   mudo: boolean;
   ocupado: boolean;
+  precisaToque: boolean;
+  aoLiberarSom: () => void;
   aoAlternarMudo: () => void;
   aoLiberar: () => void;
   aoRecusar: () => void;
@@ -123,12 +125,41 @@ const rotuloVoz: Record<EstadoVoz, string> = {
   "sem-voz": "Sem voz nesta rede",
 };
 
+/**
+ * O iPhone pode recusar tocar o áudio sozinho. Quando isso acontece, só um
+ * toque da pessoa libera o som, então a tela precisa pedir esse toque.
+ */
+function LiberarSom({ aoTocar }: { aoTocar: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={aoTocar}
+      className="w-full max-w-sm rounded-xl bg-amber-400 px-5 py-4 text-base font-semibold text-amber-950 shadow-lg transition active:scale-[0.99]"
+    >
+      🔊 Toque aqui para ouvir
+    </button>
+  );
+}
+
+function AvisoSemVoz({ comTelefone }: { comTelefone: boolean }) {
+  return (
+    <p className="max-w-sm rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-200">
+      A voz não conectou nesta rede.{" "}
+      {comTelefone
+        ? "Use o botão de ligar abaixo para falar pelo telefone."
+        : "Fale pelo telefone fixado no portão."}
+    </p>
+  );
+}
+
 export function ChamadaEmAndamento({
   visita,
   estadoVoz,
   segundos,
   mudo,
   ocupado,
+  precisaToque,
+  aoLiberarSom,
   aoAlternarMudo,
   aoLiberar,
   aoRecusar,
@@ -150,12 +181,8 @@ export function ChamadaEmAndamento({
           {relogio(segundos)}
         </p>
 
-        {estadoVoz === "sem-voz" && (
-          <p className="max-w-sm rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-200">
-            A voz não conectou nesta rede. Use o botão de ligar abaixo para
-            falar pelo telefone.
-          </p>
-        )}
+        {estadoVoz === "sem-voz" && <AvisoSemVoz comTelefone />}
+        {precisaToque && <LiberarSom aoTocar={aoLiberarSom} />}
       </div>
 
       <div className="flex w-full max-w-sm shrink-0 flex-col gap-3">
@@ -284,6 +311,9 @@ export function ConversaVisitante({
   segundos,
   mudo,
   semMicrofone,
+  estadoVoz,
+  precisaToque,
+  aoLiberarSom,
   aoAlternarMudo,
   aoEncerrar,
 }: {
@@ -291,6 +321,9 @@ export function ConversaVisitante({
   segundos: number;
   mudo: boolean;
   semMicrofone: boolean;
+  estadoVoz: EstadoVoz;
+  precisaToque: boolean;
+  aoLiberarSom: () => void;
   aoAlternarMudo: () => void;
   aoEncerrar: () => void;
 }) {
@@ -307,12 +340,16 @@ export function ConversaVisitante({
         </p>
         <Circulo texto={setor.slice(0, 2).toUpperCase()} />
         <h1 className="text-center text-2xl font-semibold tracking-tight text-white">
-          Fale agora
+          {estadoVoz === "conectando" ? "Conectando a voz…" : "Fale agora"}
         </h1>
         <p className="max-w-xs text-center text-base text-white/65">
-          Aproxime o celular do rosto e diga o que você precisa.
+          Encoste o celular no ouvido, como numa ligação, e diga o que você
+          precisa.
         </p>
         <p className="text-sm tabular-nums text-white/40">{relogio(segundos)}</p>
+
+        {estadoVoz === "sem-voz" && <AvisoSemVoz comTelefone={false} />}
+        {precisaToque && <LiberarSom aoTocar={aoLiberarSom} />}
 
         {semMicrofone && (
           <p className="max-w-sm rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-200">

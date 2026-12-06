@@ -5,13 +5,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Cabecalho } from "@/components/Cabecalho";
 import { SETORES, type Setor } from "@/lib/setores";
 import { cancelarVisita, criarVisita, statusDaVisita } from "@/lib/portaria";
-import { ChamadaSaindo, ConversaVisitante } from "@/components/TelaChamada";
+import {
+  ChamadaSaindo,
+  ConversaVisitante,
+  type EstadoVoz,
+} from "@/components/TelaChamada";
 import { tocarChamando, type Toque } from "@/lib/toque";
 import {
   abrirCanal,
   capturarMicrofone,
   criarConexao,
   encerrarConexao,
+  ligarAudio,
   type Canal,
   type Sinal,
 } from "@/lib/chamada";
@@ -45,6 +50,8 @@ export default function Visitante() {
   const [atendido, setAtendido] = useState(false);
   const [microfoneLiberado, setMicrofoneLiberado] = useState(true);
   const [mudo, setMudo] = useState(false);
+  const [estadoVoz, setEstadoVoz] = useState<EstadoVoz>("conectando");
+  const [precisaToque, setPrecisaToque] = useState(false);
   const [agora, setAgora] = useState(0);
   const [inicioChamada, setInicioChamada] = useState<number | null>(null);
   const [inicioConversa, setInicioConversa] = useState<number | null>(null);
@@ -92,7 +99,23 @@ export default function Visitante() {
     setAtendido(false);
     setInicioConversa(null);
     setMudo(false);
+    setPrecisaToque(false);
+    setEstadoVoz("conectando");
   }, []);
+
+  /** Toque da pessoa que libera o áudio quando o navegador recusou tocar. */
+  async function liberarSom() {
+    const elemento = audioRef.current;
+    if (!elemento) return;
+    elemento.muted = false;
+    elemento.volume = 1;
+    try {
+      await elemento.play();
+      setPrecisaToque(false);
+    } catch {
+      setPrecisaToque(true);
+    }
+  }
 
   function alternarMudo() {
     const novoMudo = !mudo;
@@ -148,9 +171,17 @@ export default function Visitante() {
         aoGerarCandidato: (candidato) =>
           canalRef.current?.enviar({ tipo: "candidato", candidato }),
         aoChegarAudio: (faixa) => {
-          if (!audioRef.current) return;
-          audioRef.current.srcObject = faixa;
-          void audioRef.current.play();
+          void ligarAudio(audioRef.current, faixa).then((tocou) =>
+            setPrecisaToque(!tocou),
+          );
+        },
+        aoMudarEstado: (estado) => {
+          if (estado === "connected") {
+            setEstadoVoz(microfoneRef.current ? "falando" : "sem-voz");
+          }
+          if (estado === "failed" || estado === "disconnected") {
+            setEstadoVoz("sem-voz");
+          }
         },
       });
       conexaoRef.current = conexao;
@@ -226,6 +257,8 @@ export default function Visitante() {
     visitaId.current = id;
     canalRef.current = abrirCanal(id, (sinal) => void aoReceberSinal(sinal));
     setAtendido(false);
+    setEstadoVoz("conectando");
+    setPrecisaToque(false);
     setInicioChamada(Date.now());
     setInicioConversa(null);
     setEnviando(false);
@@ -361,6 +394,9 @@ export default function Visitante() {
             }
             mudo={mudo}
             semMicrofone={!microfoneLiberado}
+            estadoVoz={estadoVoz}
+            precisaToque={precisaToque}
+            aoLiberarSom={() => void liberarSom()}
             aoAlternarMudo={alternarMudo}
             aoEncerrar={() => void cancelar()}
           />

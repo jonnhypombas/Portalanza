@@ -55,6 +55,12 @@ export default function Home() {
           Em caso de emergência ou falha, procure o telefone fixado no portão.
         </p>
         <Link
+          href="/teste-de-voz"
+          className="text-xs font-medium text-foreground/40 underline decoration-dotted"
+        >
+          A voz não funcionou? Teste este celular
+        </Link>
+        <Link
           href="/entrar"
           className="text-xs font-medium text-foreground/40 underline decoration-dotted"
         >

@@ -14,6 +14,7 @@ import {
   capturarMicrofone,
   criarConexao,
   encerrarConexao,
+  ligarAudio,
   type Canal,
   type Sinal,
 } from "@/lib/chamada";
@@ -57,6 +58,7 @@ export default function Painel() {
   const [estadoVoz, setEstadoVoz] = useState<EstadoVoz>("conectando");
   const [inicioConversa, setInicioConversa] = useState<number | null>(null);
   const [mudo, setMudo] = useState(false);
+  const [precisaToque, setPrecisaToque] = useState(false);
   const [liberada, setLiberada] = useState<Visita | null>(null);
   // Visitas em que o próprio visitante desligou: param de tocar na hora,
   // sem esperar o banco confirmar o cancelamento.
@@ -152,6 +154,7 @@ export default function Painel() {
     setEmChamada(null);
     setInicioConversa(null);
     setMudo(false);
+    setPrecisaToque(false);
     setEstadoVoz("conectando");
   }, []);
 
@@ -200,6 +203,7 @@ export default function Painel() {
     setEmChamada(visita);
     setInicioConversa(Date.now());
     setEstadoVoz("conectando");
+    setPrecisaToque(false);
 
     const microfone = await capturarMicrofone();
     microfoneRef.current = microfone;
@@ -215,15 +219,17 @@ export default function Painel() {
       aoGerarCandidato: (candidato) =>
         canal.enviar({ tipo: "candidato", candidato }),
       aoChegarAudio: (faixa) => {
-        if (!audioRef.current) return;
-        audioRef.current.srcObject = faixa;
-        void audioRef.current.play();
+        void ligarAudio(audioRef.current, faixa).then((tocou) =>
+          setPrecisaToque(!tocou),
+        );
       },
       aoMudarEstado: (estado) => {
         if (estado === "connected") {
           setEstadoVoz(microfoneRef.current ? "falando" : "sem-voz");
         }
-        if (estado === "failed") setEstadoVoz("sem-voz");
+        if (estado === "failed" || estado === "disconnected") {
+          setEstadoVoz("sem-voz");
+        }
       },
     });
     conexaoRef.current = conexao;
@@ -233,6 +239,20 @@ export default function Painel() {
     const oferta = await conexao.createOffer({ offerToReceiveAudio: true });
     await conexao.setLocalDescription(oferta);
     canal.enviar({ tipo: "oferta", sdp: oferta });
+  }
+
+  /** Toque da pessoa que libera o áudio quando o navegador recusou tocar. */
+  async function liberarSom() {
+    const elemento = audioRef.current;
+    if (!elemento) return;
+    elemento.muted = false;
+    elemento.volume = 1;
+    try {
+      await elemento.play();
+      setPrecisaToque(false);
+    } catch {
+      setPrecisaToque(true);
+    }
   }
 
   function alternarMudo() {
@@ -286,6 +306,8 @@ export default function Painel() {
           }
           mudo={mudo}
           ocupado={ocupado === emChamada.id}
+          precisaToque={precisaToque}
+          aoLiberarSom={() => void liberarSom()}
           aoAlternarMudo={alternarMudo}
           aoLiberar={() => void decidir(emChamada, autorizarEntrada, true)}
           aoRecusar={() => void decidir(emChamada, recusarEntrada)}
