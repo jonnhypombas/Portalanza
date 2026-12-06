@@ -67,6 +67,22 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, já configuradas na Vercel e em
   `.env.local`. São publicáveis de propósito; quem protege os dados é o RLS.
 
+## Chamada de voz
+
+- Visitante e funcionário conversam por voz direto entre os aparelhos
+  (WebRTC, em `src/lib/chamada.ts`). O banco só serve para os dois se
+  encontrarem: a combinação passa por um canal do Supabase Realtime chamado
+  `chamada-<id da visita>`.
+- O microfone do visitante é pedido no toque do botão "Chamar", para a voz já
+  estar pronta quando atenderem. Negar não impede a chamada.
+- O painel toca e vibra enquanto houver chamada para o setor da pessoa logada
+  (`src/lib/toque.ts`, som gerado no navegador, sem arquivo).
+- **Só há servidores STUN.** Em redes fechadas os aparelhos podem não se
+  conectar e a voz falha; a tela avisa e oferece o botão de ligar por telefone.
+  A correção é contratar um servidor TURN e acrescentá-lo a `SERVIDORES_ICE`.
+- Só toca com o painel aberto. Tocar com o app fechado depende de notificação
+  (Web Push), ainda não implementada.
+
 ### Pendências de segurança conhecidas
 
 - As contas de funcionário foram criadas com a senha inicial

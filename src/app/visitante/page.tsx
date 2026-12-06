@@ -1,10 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Cabecalho } from "@/components/Cabecalho";
 import { SETORES, type Setor } from "@/lib/setores";
 import { criarVisita, statusDaVisita } from "@/lib/portaria";
+import {
+  abrirCanal,
+  capturarMicrofone,
+  criarConexao,
+  encerrarConexao,
+  type Canal,
+  type Sinal,
+} from "@/lib/chamada";
 
 type Etapa =
   | "setor"
@@ -33,7 +41,28 @@ export default function Visitante() {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
   const [segundos, setSegundos] = useState(0);
+  const [atendido, setAtendido] = useState(false);
+  const [microfoneLiberado, setMicrofoneLiberado] = useState(true);
+
   const visitaId = useRef<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const conexaoRef = useRef<RTCPeerConnection | null>(null);
+  const canalRef = useRef<Canal | null>(null);
+  const microfoneRef = useRef<MediaStream | null>(null);
+  const candidatosRef = useRef<RTCIceCandidateInit[]>([]);
+
+  const encerrarVoz = useCallback(() => {
+    encerrarConexao(conexaoRef.current, microfoneRef.current);
+    canalRef.current?.fechar();
+    conexaoRef.current = null;
+    canalRef.current = null;
+    microfoneRef.current = null;
+    candidatosRef.current = [];
+    if (audioRef.current) audioRef.current.srcObject = null;
+    setAtendido(false);
+  }, []);
+
+  useEffect(() => () => encerrarVoz(), [encerrarVoz]);
 
   // Enquanto chama, pergunta ao banco se o funcionário já decidiu.
   useEffect(() => {
@@ -45,15 +74,71 @@ export default function Visitante() {
       setSegundos(passados);
 
       const status = await statusDaVisita(visitaId.current!);
-      if (status === "dentro") setEtapa("autorizado");
-      else if (status === "recusada") setEtapa("recusado");
-      else if (passados >= SEGUNDOS_ATE_DESISTIR) setEtapa("sem-resposta");
+      if (status === "dentro") {
+        encerrarVoz();
+        setEtapa("autorizado");
+      } else if (status === "recusada") {
+        encerrarVoz();
+        setEtapa("recusado");
+      } else if (passados >= SEGUNDOS_ATE_DESISTIR && !atendido) {
+        setEtapa("sem-resposta");
+      }
     }, 2500);
 
     return () => window.clearInterval(intervalo);
-  }, [etapa]);
+  }, [etapa, atendido, encerrarVoz]);
+
+  async function aoReceberSinal(sinal: Sinal) {
+    if (sinal.tipo === "atendida") {
+      setAtendido(true);
+      return;
+    }
+
+    if (sinal.tipo === "oferta") {
+      setAtendido(true);
+      const conexao = criarConexao({
+        microfone: microfoneRef.current,
+        aoGerarCandidato: (candidato) =>
+          canalRef.current?.enviar({ tipo: "candidato", candidato }),
+        aoChegarAudio: (faixa) => {
+          if (!audioRef.current) return;
+          audioRef.current.srcObject = faixa;
+          void audioRef.current.play();
+        },
+      });
+      conexaoRef.current = conexao;
+
+      await conexao.setRemoteDescription(sinal.sdp);
+      for (const candidato of candidatosRef.current) {
+        await conexao.addIceCandidate(candidato).catch(() => {});
+      }
+      candidatosRef.current = [];
+
+      const resposta = await conexao.createAnswer();
+      await conexao.setLocalDescription(resposta);
+      canalRef.current?.enviar({ tipo: "resposta", sdp: resposta });
+      return;
+    }
+
+    if (sinal.tipo === "candidato") {
+      const conexao = conexaoRef.current;
+      if (conexao?.remoteDescription) {
+        await conexao.addIceCandidate(sinal.candidato).catch(() => {});
+      } else {
+        candidatosRef.current.push(sinal.candidato);
+      }
+      return;
+    }
+
+    if (sinal.tipo === "encerrada") {
+      encerrarConexao(conexaoRef.current, null);
+      conexaoRef.current = null;
+      setAtendido(false);
+    }
+  }
 
   function recomeçar() {
+    encerrarVoz();
     visitaId.current = null;
     setEtapa("setor");
     setSetor(null);
@@ -71,6 +156,11 @@ export default function Visitante() {
     setEnviando(true);
     setErro("");
 
+    // Pede o microfone agora, no toque do botão, para a voz já estar
+    // pronta quando alguém atender. Negar não impede a chamada.
+    microfoneRef.current = await capturarMicrofone();
+    setMicrofoneLiberado(microfoneRef.current !== null);
+
     const id = await criarVisita({
       nome,
       empresa,
@@ -86,13 +176,17 @@ export default function Visitante() {
     }
 
     visitaId.current = id;
+    canalRef.current = abrirCanal(id, (sinal) => void aoReceberSinal(sinal));
     setSegundos(0);
+    setAtendido(false);
     setEnviando(false);
     setEtapa("chamando");
   }
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-7 px-5 py-8">
+      <audio ref={audioRef} autoPlay playsInline className="hidden" />
+
       {etapa === "setor" && (
         <>
           <Cabecalho
@@ -199,27 +293,56 @@ export default function Visitante() {
             <button type="submit" className={botaoPrimario} disabled={enviando}>
               {enviando ? "Chamando…" : `Chamar ${setor.nome}`}
             </button>
+
+            <p className="text-center text-xs text-foreground/50">
+              O celular vai pedir o microfone: é para você conversar por voz
+              com quem atender.
+            </p>
           </form>
         </>
       )}
 
       {etapa === "chamando" && setor && (
         <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
-          <span className="relative flex h-20 w-20 items-center justify-center">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand/30" />
-            <span className="relative inline-flex h-16 w-16 rounded-full bg-brand" />
-          </span>
-          <div aria-live="polite">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Chamando {setor.nome}…
-            </h1>
-            <p className="mt-2 text-base text-foreground/70">
-              Aguarde no portão. A resposta aparece nesta tela.
-            </p>
-            <p className="mt-3 text-sm tabular-nums text-foreground/45">
-              {segundos}s
-            </p>
-          </div>
+          {atendido ? (
+            <>
+              <span className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-600 text-3xl text-white">
+                ♪
+              </span>
+              <div aria-live="polite">
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  {setor.nome} atendeu
+                </h1>
+                <p className="mt-2 text-base text-foreground/70">
+                  Fale agora, aproximando o celular do rosto.
+                </p>
+                {!microfoneLiberado && (
+                  <p className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    Seu microfone não foi liberado — você ouve, mas não é
+                    ouvido.
+                  </p>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="relative flex h-20 w-20 items-center justify-center">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand/30" />
+                <span className="relative inline-flex h-16 w-16 rounded-full bg-brand" />
+              </span>
+              <div aria-live="polite">
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  Chamando {setor.nome}…
+                </h1>
+                <p className="mt-2 text-base text-foreground/70">
+                  Aguarde no portão. A resposta aparece nesta tela.
+                </p>
+                <p className="mt-3 text-sm tabular-nums text-foreground/45">
+                  {segundos}s
+                </p>
+              </div>
+            </>
+          )}
         </div>
       )}
 
