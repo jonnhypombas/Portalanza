@@ -1,24 +1,25 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f5f6f8;
+  --foreground: #10151c;
+  --brand: #0b4f9c;
+  --brand-dark: #08386f;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-brand: var(--brand);
+  --color-brand-dark: var(--brand-dark);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+/*
+ * Sem tema escuro automático de propósito: a tela é usada na portaria,
+ * sob sol forte, onde fundo claro com texto escuro é mais legível.
+ */
 body {
   background: var(--background);
   color: var(--foreground);

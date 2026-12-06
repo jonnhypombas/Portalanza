@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -13,8 +13,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Portalanza",
-  description: "Projeto Portalanza",
+  title: "Portalanza — Portaria da obra",
+  description:
+    "Entrada da obra sem porteiro: funcionário entra por reconhecimento, visitante chama direto quem precisa.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0b4f9c",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
