@@ -55,7 +55,7 @@ export default function Home() {
           Em caso de emergência ou falha, procure o telefone fixado no portão.
         </p>
         <Link
-          href="/painel"
+          href="/entrar"
           className="text-xs font-medium text-foreground/40 underline decoration-dotted"
         >
           Painel do funcionário (uso interno)

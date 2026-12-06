@@ -49,6 +49,31 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   (o token é injetado pelo proxy da sessão; o valor passado é só um placeholder,
   e a CLI rejeita valores com hífen).
 
+## Banco de dados
+
+- Supabase, projeto `portalanza` (ref `hzhgtagyqucualwbfpxk`), região `sa-east-1`.
+- Esquema e políticas de acesso em `supabase/migrations/0001_portaria.sql`.
+  Toda alteração de estrutura entra como migração nova nessa pasta e é aplicada
+  com `apply_migration`, nunca direto no banco sem registrar aqui.
+- Duas tabelas: `funcionarios` (ligada a `auth.users`) e `visitas`.
+  Uma visita passa por `chamando` → `dentro` ou `recusada`, e de `dentro` para
+  `saiu` quando alguém libera a saída. Quem está na obra é quem está `dentro`.
+- O visitante **não tem login**. Ele só pode inserir uma visita com status
+  `chamando`, e acompanha a própria pela função `status_da_visita`, que devolve
+  só o status. Nunca dê a `anon` permissão de leitura na tabela `visitas`:
+  é por isso que o id da visita é sorteado no aparelho do visitante, em vez de
+  pedir o registro de volta ao banco depois de gravar.
+- Chaves no código: `NEXT_PUBLIC_SUPABASE_URL` e
+  `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, já configuradas na Vercel e em
+  `.env.local`. São publicáveis de propósito; quem protege os dados é o RLS.
+
+### Pendências de segurança conhecidas
+
+- As contas de funcionário foram criadas com a senha inicial
+  `PortariaObra2026`, igual para todas. Precisa ser trocada antes do uso real.
+- A proteção contra senhas vazadas (HaveIBeenPwned) está desligada no projeto
+  Supabase e só pode ser ligada no painel, pelo dono da conta.
+
 ## Público-alvo
 
 O site será acessado principalmente **pelo celular** de visitantes e de pessoas
