@@ -4,6 +4,12 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { buscarSetor } from "@/lib/setores";
 import {
+  ChamadaEmAndamento,
+  ChamadaRecebida,
+  PortaoLiberado,
+  type EstadoVoz,
+} from "@/components/TelaChamada";
+import {
   abrirCanal,
   capturarMicrofone,
   criarConexao,
@@ -25,17 +31,16 @@ import {
   type Visita,
 } from "@/lib/portaria";
 
-type EstadoChamada = "conectando" | "falando" | "sem-voz";
-
-const botaoVerde =
-  "w-full rounded-xl bg-emerald-600 px-4 py-3.5 text-base font-semibold text-white shadow-sm transition active:scale-[0.99] disabled:opacity-50";
 const botaoNeutro =
   "w-full rounded-xl border border-black/15 bg-white px-4 py-3.5 text-base font-semibold text-foreground/70 transition active:scale-[0.99] disabled:opacity-50";
-const botaoVermelho =
-  "w-full rounded-xl border border-red-300 bg-white px-4 py-3.5 text-base font-semibold text-red-700 transition active:scale-[0.99] disabled:opacity-50";
 
 function nomeSetor(id: string) {
   return buscarSetor(id)?.nome ?? id;
+}
+
+function segundosDesde(iso: string | null, agora: number): number {
+  if (!iso) return 0;
+  return Math.max(0, Math.floor((agora - new Date(iso).getTime()) / 1000));
 }
 
 export default function Painel() {
@@ -44,11 +49,15 @@ export default function Painel() {
   const [visitas, setVisitas] = useState<Visita[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  // Começa em zero e só recebe a hora depois de montar: durante a geração
+  // estática da página não existe "agora".
+  const [agora, setAgora] = useState(0);
 
   const [emChamada, setEmChamada] = useState<Visita | null>(null);
-  const [estadoChamada, setEstadoChamada] = useState<EstadoChamada | null>(
-    null,
-  );
+  const [estadoVoz, setEstadoVoz] = useState<EstadoVoz>("conectando");
+  const [inicioConversa, setInicioConversa] = useState<number | null>(null);
+  const [mudo, setMudo] = useState(false);
+  const [liberada, setLiberada] = useState<Visita | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const conexaoRef = useRef<RTCPeerConnection | null>(null);
@@ -59,6 +68,12 @@ export default function Painel() {
 
   const recarregar = useCallback(async () => {
     setVisitas(await listarVisitas());
+  }, []);
+
+  // Relógio de um segundo, para os contadores das telas de chamada.
+  useEffect(() => {
+    const intervalo = window.setInterval(() => setAgora(Date.now()), 500);
+    return () => window.clearInterval(intervalo);
   }, []);
 
   useEffect(() => {
@@ -106,16 +121,18 @@ export default function Painel() {
     ? visitas.filter((v) => v.autorizada_por === funcionario.id)
     : [];
 
-  // Toca enquanto houver chamada para este setor e ninguém estiver falando.
-  const temChamada = chamandoVoce.length > 0;
+  // A chamada mais antiga toma a tela inteira, como um telefone tocando.
+  const recebendo =
+    !emChamada && !liberada ? (chamandoVoce[0] ?? null) : null;
+
   useEffect(() => {
-    const deveTocar = temChamada && !emChamada;
+    const deveTocar = recebendo !== null;
     if (deveTocar && !toqueRef.current) toqueRef.current = tocar();
     if (!deveTocar && toqueRef.current) {
       toqueRef.current.parar();
       toqueRef.current = null;
     }
-  }, [temChamada, emChamada]);
+  }, [recebendo]);
 
   const desligar = useCallback((avisarOutroLado: boolean) => {
     if (avisarOutroLado) canalRef.current?.enviar({ tipo: "encerrada" });
@@ -127,7 +144,9 @@ export default function Painel() {
     candidatosRef.current = [];
     if (audioRef.current) audioRef.current.srcObject = null;
     setEmChamada(null);
-    setEstadoChamada(null);
+    setInicioConversa(null);
+    setMudo(false);
+    setEstadoVoz("conectando");
   }, []);
 
   useEffect(() => {
@@ -137,44 +156,6 @@ export default function Painel() {
       canalRef.current?.fechar();
     };
   }, []);
-
-  async function atender(visita: Visita) {
-    toqueRef.current?.parar();
-    toqueRef.current = null;
-    setEmChamada(visita);
-    setEstadoChamada("conectando");
-
-    const microfone = await capturarMicrofone();
-    microfoneRef.current = microfone;
-    if (!microfone) setEstadoChamada("sem-voz");
-
-    const canal = abrirCanal(visita.id, (sinal) => void aoReceberSinal(sinal));
-    canalRef.current = canal;
-
-    const conexao = criarConexao({
-      microfone,
-      aoGerarCandidato: (candidato) =>
-        canal.enviar({ tipo: "candidato", candidato }),
-      aoChegarAudio: (faixa) => {
-        if (!audioRef.current) return;
-        audioRef.current.srcObject = faixa;
-        void audioRef.current.play();
-      },
-      aoMudarEstado: (estado) => {
-        if (estado === "connected") {
-          setEstadoChamada(microfoneRef.current ? "falando" : "sem-voz");
-        }
-        if (estado === "failed") setEstadoChamada("sem-voz");
-      },
-    });
-    conexaoRef.current = conexao;
-
-    canal.enviar({ tipo: "atendida" });
-
-    const oferta = await conexao.createOffer({ offerToReceiveAudio: true });
-    await conexao.setLocalDescription(oferta);
-    canal.enviar({ tipo: "oferta", sdp: oferta });
-  }
 
   async function aoReceberSinal(sinal: Sinal) {
     const conexao = conexaoRef.current;
@@ -201,9 +182,56 @@ export default function Painel() {
     if (sinal.tipo === "encerrada") desligar(false);
   }
 
+  async function aceitar(visita: Visita) {
+    toqueRef.current?.parar();
+    toqueRef.current = null;
+    setEmChamada(visita);
+    setInicioConversa(Date.now());
+    setEstadoVoz("conectando");
+
+    const microfone = await capturarMicrofone();
+    microfoneRef.current = microfone;
+    if (!microfone) setEstadoVoz("sem-voz");
+
+    const canal = abrirCanal(visita.id, (sinal) => void aoReceberSinal(sinal));
+    canalRef.current = canal;
+
+    const conexao = criarConexao({
+      microfone,
+      aoGerarCandidato: (candidato) =>
+        canal.enviar({ tipo: "candidato", candidato }),
+      aoChegarAudio: (faixa) => {
+        if (!audioRef.current) return;
+        audioRef.current.srcObject = faixa;
+        void audioRef.current.play();
+      },
+      aoMudarEstado: (estado) => {
+        if (estado === "connected") {
+          setEstadoVoz(microfoneRef.current ? "falando" : "sem-voz");
+        }
+        if (estado === "failed") setEstadoVoz("sem-voz");
+      },
+    });
+    conexaoRef.current = conexao;
+
+    canal.enviar({ tipo: "atendida" });
+
+    const oferta = await conexao.createOffer({ offerToReceiveAudio: true });
+    await conexao.setLocalDescription(oferta);
+    canal.enviar({ tipo: "oferta", sdp: oferta });
+  }
+
+  function alternarMudo() {
+    const faixas = microfoneRef.current?.getAudioTracks() ?? [];
+    const novoMudo = !mudo;
+    faixas.forEach((faixa) => (faixa.enabled = !novoMudo));
+    setMudo(novoMudo);
+  }
+
   async function decidir(
     visita: Visita,
     acao: (id: string, funcionarioId: string) => Promise<string | null>,
+    mostrarConfirmacao = false,
   ) {
     if (!funcionario) return;
     setOcupado(visita.id);
@@ -211,6 +239,7 @@ export default function Painel() {
     await acao(visita.id, funcionario.id);
     await recarregar();
     setOcupado(null);
+    if (mostrarConfirmacao) setLiberada(visita);
   }
 
   if (carregando || !funcionario) {
@@ -224,6 +253,35 @@ export default function Painel() {
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-7 px-5 py-8">
       <audio ref={audioRef} autoPlay playsInline className="hidden" />
+
+      {recebendo && (
+        <ChamadaRecebida
+          visita={recebendo}
+          segundos={segundosDesde(recebendo.criada_em, agora)}
+          aoAceitar={() => void aceitar(recebendo)}
+          aoRecusar={() => void decidir(recebendo, recusarEntrada)}
+        />
+      )}
+
+      {emChamada && (
+        <ChamadaEmAndamento
+          visita={emChamada}
+          estadoVoz={estadoVoz}
+          segundos={
+            inicioConversa ? Math.floor((agora - inicioConversa) / 1000) : 0
+          }
+          mudo={mudo}
+          ocupado={ocupado === emChamada.id}
+          aoAlternarMudo={alternarMudo}
+          aoLiberar={() => void decidir(emChamada, autorizarEntrada, true)}
+          aoRecusar={() => void decidir(emChamada, recusarEntrada)}
+          aoEncerrar={() => desligar(true)}
+        />
+      )}
+
+      {liberada && (
+        <PortaoLiberado visita={liberada} aoFechar={() => setLiberada(null)} />
+      )}
 
       <header className="flex items-start justify-between gap-4">
         <div>
@@ -247,64 +305,6 @@ export default function Painel() {
         </button>
       </header>
 
-      {emChamada && (
-        <section className="flex flex-col gap-4 rounded-2xl border-2 border-emerald-600 bg-white p-5 shadow-sm">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
-              {estadoChamada === "falando"
-                ? "Falando agora"
-                : estadoChamada === "sem-voz"
-                  ? "Sem voz"
-                  : "Conectando a voz…"}
-            </p>
-            <p className="mt-1 text-xl font-semibold">{emChamada.nome}</p>
-            <p className="text-base text-foreground/70">
-              {emChamada.empresa ?? "Sem empresa"}
-            </p>
-            <p className="mt-2 text-base">{emChamada.motivo}</p>
-          </div>
-
-          {estadoChamada === "sem-voz" && (
-            <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              A voz não conectou — microfone negado ou rede bloqueando. Use o
-              botão de ligar abaixo para falar pelo telefone.
-            </p>
-          )}
-
-          <div className="flex flex-col gap-2">
-            <a
-              href={`tel:${emChamada.telefone.replace(/[^\d+]/g, "")}`}
-              className={`${botaoNeutro} block text-center`}
-            >
-              Ligar para {emChamada.telefone}
-            </a>
-            <button
-              type="button"
-              disabled={ocupado === emChamada.id}
-              onClick={() => void decidir(emChamada, autorizarEntrada)}
-              className={botaoVerde}
-            >
-              Autorizar entrada
-            </button>
-            <button
-              type="button"
-              disabled={ocupado === emChamada.id}
-              onClick={() => void decidir(emChamada, recusarEntrada)}
-              className={botaoVermelho}
-            >
-              Recusar
-            </button>
-            <button
-              type="button"
-              onClick={() => desligar(true)}
-              className="w-full rounded-xl px-4 py-3 text-sm font-medium text-foreground/55"
-            >
-              Encerrar a conversa sem decidir
-            </button>
-          </div>
-        </section>
-      )}
-
       <section className="rounded-2xl border border-black/10 bg-white px-5 py-5 shadow-sm">
         <p className="text-sm font-medium text-foreground/60">
           Pessoas dentro da obra agora
@@ -317,56 +317,17 @@ export default function Painel() {
         </p>
       </section>
 
-      {chamandoVoce.length > 0 && !emChamada && (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold uppercase tracking-widest text-brand">
-            Chamando você ({chamandoVoce.length})
-          </h2>
-          {chamandoVoce.map((visita) => (
-            <article
-              key={visita.id}
-              className="flex animate-pulse flex-col gap-4 rounded-2xl border-2 border-brand bg-white p-5 shadow-sm"
-            >
-              <div>
-                <p className="text-lg font-semibold">{visita.nome}</p>
-                {visita.empresa && (
-                  <p className="text-base text-foreground/70">
-                    {visita.empresa}
-                  </p>
-                )}
-                <p className="mt-3 border-t border-black/10 pt-3 text-base">
-                  {visita.motivo}
-                </p>
-                <p className="mt-1 text-sm text-foreground/55">
-                  Chegou às {horaCurta(visita.criada_em)}
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={() => void atender(visita)}
-                  className={botaoVerde}
-                >
-                  Atender
-                </button>
-                <button
-                  type="button"
-                  disabled={ocupado === visita.id}
-                  onClick={() => void decidir(visita, recusarEntrada)}
-                  className={botaoVermelho}
-                >
-                  Recusar sem falar
-                </button>
-              </div>
-            </article>
-          ))}
-        </section>
+      {chamandoVoce.length > 1 && (
+        <p className="rounded-xl border border-brand bg-brand/5 px-4 py-3 text-sm font-medium text-brand">
+          Mais {chamandoVoce.length - 1} pessoa
+          {chamandoVoce.length > 2 ? "s" : ""} esperando na portaria.
+        </p>
       )}
 
-      {chamandoVoce.length === 0 && !emChamada && (
+      {chamandoVoce.length === 0 && (
         <p className="rounded-2xl border border-dashed border-black/15 px-5 py-6 text-center text-base text-foreground/55">
-          Nenhuma chamada para você no momento.
+          Nenhuma chamada para você no momento. Deixe esta tela aberta para
+          receber.
         </p>
       )}
 

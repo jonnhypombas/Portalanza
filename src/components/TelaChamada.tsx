@@ -1,0 +1,246 @@
+"use client";
+
+import type { Visita } from "@/lib/portaria";
+
+export type EstadoVoz = "conectando" | "falando" | "sem-voz";
+
+function iniciais(nome: string): string {
+  const partes = nome.trim().split(/\s+/);
+  const primeira = partes[0]?.[0] ?? "?";
+  const ultima = partes.length > 1 ? partes[partes.length - 1][0] : "";
+  return (primeira + ultima).toUpperCase();
+}
+
+function relogio(segundos: number): string {
+  const m = Math.floor(segundos / 60)
+    .toString()
+    .padStart(2, "0");
+  const s = (segundos % 60).toString().padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+function Identificacao({ visita }: { visita: Visita }) {
+  return (
+    <>
+      <span className="flex h-28 w-28 items-center justify-center rounded-full bg-white/15 text-4xl font-semibold text-white">
+        {iniciais(visita.nome)}
+      </span>
+      <div className="text-center">
+        <h1 className="text-3xl font-semibold tracking-tight text-white">
+          {visita.nome}
+        </h1>
+        {visita.empresa && (
+          <p className="mt-1 text-lg text-white/70">{visita.empresa}</p>
+        )}
+      </div>
+      <p className="max-w-sm rounded-2xl bg-white/10 px-5 py-4 text-center text-base leading-relaxed text-white/90">
+        {visita.motivo}
+      </p>
+    </>
+  );
+}
+
+// -------------------------------------------------------------- tocando
+
+type PropsRecebendo = {
+  visita: Visita;
+  segundos: number;
+  aoAceitar: () => void;
+  aoRecusar: () => void;
+};
+
+export function ChamadaRecebida({
+  visita,
+  segundos,
+  aoAceitar,
+  aoRecusar,
+}: PropsRecebendo) {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Chamada de ${visita.nome} na portaria`}
+      className="fixed inset-0 z-50 flex flex-col items-center bg-[#0b1726] px-6 pb-12 pt-12"
+    >
+      <div className="flex flex-1 flex-col items-center justify-center gap-5">
+        <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.2em] text-white/55">
+          <span className="relative flex h-2.5 w-2.5">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
+          </span>
+          Chamada na portaria
+        </p>
+        <Identificacao visita={visita} />
+        <p className="text-sm tabular-nums text-white/45">
+          tocando há {relogio(segundos)}
+        </p>
+      </div>
+
+      <div className="mt-8 flex w-full max-w-xs shrink-0 items-start justify-between">
+        <button
+          type="button"
+          onClick={aoRecusar}
+          className="flex flex-col items-center gap-2"
+        >
+          <span className="flex h-20 w-20 items-center justify-center rounded-full bg-red-600 text-3xl font-bold text-white shadow-lg transition active:scale-95">
+            ✕
+          </span>
+          <span className="text-sm font-medium text-white/70">Recusar</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={aoAceitar}
+          className="flex flex-col items-center gap-2"
+        >
+          <span className="flex h-20 w-20 animate-bounce items-center justify-center rounded-full bg-emerald-500 text-3xl font-bold text-white shadow-lg transition active:scale-95">
+            ✆
+          </span>
+          <span className="text-sm font-medium text-white/70">Aceitar</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ em conversa
+
+type PropsEmChamada = {
+  visita: Visita;
+  estadoVoz: EstadoVoz;
+  segundos: number;
+  mudo: boolean;
+  ocupado: boolean;
+  aoAlternarMudo: () => void;
+  aoLiberar: () => void;
+  aoRecusar: () => void;
+  aoEncerrar: () => void;
+};
+
+const rotuloVoz: Record<EstadoVoz, string> = {
+  conectando: "Conectando a voz…",
+  falando: "Em conversa",
+  "sem-voz": "Sem voz nesta rede",
+};
+
+export function ChamadaEmAndamento({
+  visita,
+  estadoVoz,
+  segundos,
+  mudo,
+  ocupado,
+  aoAlternarMudo,
+  aoLiberar,
+  aoRecusar,
+  aoEncerrar,
+}: PropsEmChamada) {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Conversa com ${visita.nome}`}
+      className="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-[#0b1726] px-6 pb-10 pt-12"
+    >
+      <div className="flex flex-1 flex-col items-center justify-center gap-5 py-6">
+        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-400">
+          {rotuloVoz[estadoVoz]}
+        </p>
+        <Identificacao visita={visita} />
+        <p className="text-sm tabular-nums text-white/45">
+          {relogio(segundos)}
+        </p>
+
+        {estadoVoz === "sem-voz" && (
+          <p className="max-w-sm rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-200">
+            A voz não conectou nesta rede. Use o botão de ligar abaixo para
+            falar pelo telefone.
+          </p>
+        )}
+      </div>
+
+      <div className="flex w-full max-w-sm shrink-0 flex-col gap-3">
+        <button
+          type="button"
+          onClick={aoLiberar}
+          disabled={ocupado}
+          className="w-full rounded-2xl bg-emerald-500 px-5 py-5 text-lg font-semibold text-white shadow-lg transition active:scale-[0.99] disabled:opacity-50"
+        >
+          Abrir portão e liberar entrada
+        </button>
+
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={aoAlternarMudo}
+            className="flex-1 rounded-xl border border-white/20 px-4 py-3.5 text-sm font-semibold text-white/80 transition active:scale-[0.99]"
+          >
+            {mudo ? "Ativar microfone" : "Silenciar microfone"}
+          </button>
+          <a
+            href={`tel:${visita.telefone.replace(/[^\d+]/g, "")}`}
+            className="flex-1 rounded-xl border border-white/20 px-4 py-3.5 text-center text-sm font-semibold text-white/80 transition active:scale-[0.99]"
+          >
+            Ligar
+          </a>
+        </div>
+
+        <button
+          type="button"
+          onClick={aoRecusar}
+          disabled={ocupado}
+          className="w-full rounded-xl border border-red-400/50 px-5 py-3.5 text-base font-semibold text-red-300 transition active:scale-[0.99] disabled:opacity-50"
+        >
+          Recusar entrada
+        </button>
+
+        <button
+          type="button"
+          onClick={aoEncerrar}
+          className="w-full px-5 py-2 text-sm font-medium text-white/45"
+        >
+          Encerrar a conversa sem decidir
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ confirmação
+
+export function PortaoLiberado({
+  visita,
+  aoFechar,
+}: {
+  visita: Visita;
+  aoFechar: () => void;
+}) {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-emerald-700 px-6 text-center"
+    >
+      <span className="flex h-24 w-24 items-center justify-center rounded-full bg-white/20 text-5xl font-bold text-white">
+        ✓
+      </span>
+      <div aria-live="polite">
+        <h1 className="text-3xl font-semibold tracking-tight text-white">
+          Entrada liberada
+        </h1>
+        <p className="mt-2 text-lg text-white/85">{visita.nome}</p>
+      </div>
+      <p className="max-w-sm rounded-xl border border-white/30 bg-white/10 px-4 py-3 text-sm text-white/85">
+        O comando de abrir ficou registrado, mas ainda não há portão ligado ao
+        sistema. Quando o equipamento for instalado, este botão abre o portão
+        de verdade.
+      </p>
+      <button
+        type="button"
+        onClick={aoFechar}
+        className="rounded-xl bg-white px-6 py-3.5 text-base font-semibold text-emerald-800 shadow-sm transition active:scale-[0.99]"
+      >
+        Voltar ao painel
+      </button>
+    </div>
+  );
+}

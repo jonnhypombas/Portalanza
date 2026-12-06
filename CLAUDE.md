@@ -77,6 +77,11 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   estar pronta quando atenderem. Negar não impede a chamada.
 - O painel toca e vibra enquanto houver chamada para o setor da pessoa logada
   (`src/lib/toque.ts`, som gerado no navegador, sem arquivo).
+- A chamada toma a tela inteira, como um telefone tocando
+  (`src/components/TelaChamada.tsx`): nome, empresa, motivo, tempo tocando e os
+  botões redondos de aceitar e recusar. Aceita, a mesma tela vira a conversa,
+  com o botão de abrir o portão dentro dela. Havendo duas chamadas, a mais
+  antiga ocupa a tela e as outras esperam.
 - **Só há servidores STUN.** Em redes fechadas os aparelhos podem não se
   conectar e a voz falha; a tela avisa e oferece o botão de ligar por telefone.
   A correção é contratar um servidor TURN e acrescentá-lo a `SERVIDORES_ICE`.
