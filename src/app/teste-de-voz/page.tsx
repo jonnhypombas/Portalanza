@@ -24,6 +24,7 @@ import {
 } from "@/lib/chamada";
 import {
   ComoAutorizar,
+  DicaDeInstalar,
   recadoDoMicrofone,
 } from "@/components/AutorizarMicrofone";
 import { apitar, sessaoDeAudioAtual } from "@/lib/som";
@@ -276,6 +277,7 @@ export default function TesteDeVoz() {
                   : "Ainda não captou nada. Fale mais alto, bem perto do aparelho."
               }
             />
+            {picoMic > 12 && <DicaDeInstalar />}
           </>
         )}
         {micEstado === "negado" && (

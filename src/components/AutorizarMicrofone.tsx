@@ -103,7 +103,6 @@ const passos: Record<Aparelho, { titulo: string; itens: string[] }> = {
 /** Os passos para liberar o microfone neste aparelho. */
 export function ComoAutorizar() {
   const aparelho = useAparelho();
-  const jaInstalado = useInstalado();
   const caminho = passos[aparelho];
 
   return (
@@ -119,7 +118,7 @@ export function ComoAutorizar() {
           </li>
         ))}
       </ol>
-      {!jaInstalado && aparelho !== "outro" && <DicaDeInstalar />}
+      <DicaDeInstalar />
     </div>
   );
 }
@@ -134,6 +133,10 @@ export function ComoAutorizar() {
  */
 export function DicaDeInstalar() {
   const aparelho = useAparelho();
+  const jaInstalado = useInstalado();
+
+  // Já instalado na tela de início: não há nada a sugerir.
+  if (jaInstalado || aparelho === "outro") return null;
 
   return (
     <div className="flex gap-3 rounded-2xl bg-brand-claro px-4 py-3.5 text-sm leading-relaxed text-brand-dark ring-1 ring-inset ring-brand/15">
