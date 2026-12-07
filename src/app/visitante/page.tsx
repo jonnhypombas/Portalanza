@@ -22,6 +22,7 @@ import {
   encerrarConexao,
   ligarAudio,
   pedirMicrofone,
+  servidoresDeVoz,
   type Canal,
   type MotivoMicrofone,
   type Sinal,
@@ -180,7 +181,9 @@ export default function Visitante() {
     if (sinal.tipo === "oferta") {
       setAtendido(true);
       setInicioConversa((atual) => atual ?? Date.now());
+      const { servidores } = await servidoresDeVoz(visitaId.current);
       const conexao = criarConexao({
+        servidores,
         microfone: microfoneRef.current,
         aoGerarCandidato: (candidato) =>
           canalRef.current?.enviar({ tipo: "candidato", candidato }),

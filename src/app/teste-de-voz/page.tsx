@@ -17,9 +17,10 @@ import {
   autorizacaoDoMicrofone,
   liberarMicrofone,
   pedirMicrofone,
-  temTurn,
+  servidoresDeVoz,
   testarRede,
   type Diagnostico,
+  type ServidoresDeVoz,
   type MotivoMicrofone,
 } from "@/lib/chamada";
 import {
@@ -174,10 +175,12 @@ export default function TesteDeVoz() {
 
   // -------------------------------------------------------------------- rede
   const [rede, setRede] = useState<Diagnostico | null>(null);
+  const [turn, setTurn] = useState<ServidoresDeVoz | null>(null);
   const [testandoRede, setTestandoRede] = useState(false);
 
   async function testarAInternet() {
     setTestandoRede(true);
+    setTurn(await servidoresDeVoz());
     setRede(await testarRede());
     setTestandoRede(false);
   }
@@ -197,7 +200,15 @@ export default function TesteDeVoz() {
     rede
       ? `REDE:${rede.local}/${rede.publico}/${rede.retransmissor}`
       : "REDE:-",
-    `TURN:${temTurn ? "sim" : "nao"}`,
+    `TURN:${
+      !turn
+        ? "-"
+        : turn.temRetransmissor
+          ? "sim"
+          : turn.configurado
+            ? turn.motivo
+            : "nao"
+    }`,
     `SES:${sessao}`,
   ].join("  ");
 
@@ -309,14 +320,26 @@ export default function TesteDeVoz() {
                   : "Esta rede bloqueia chamadas de voz. Troque de Wi-Fi ou use os dados do celular."
               }
             />
-            {rede.publico > 0 && rede.retransmissor === 0 && (
+            {rede.retransmissor > 0 ? (
+              <Veredito
+                ok
+                texto="O retransmissor respondeu: a conversa funciona mesmo com os dois celulares no 4G."
+              />
+            ) : !turn?.configurado ? (
               <Veredito
                 atencao
-                texto="Não há servidor de retransmissão. No mesmo Wi-Fi a conversa funciona assim mesmo; é com os dois celulares no 4G que ela pode não conectar."
+                texto="Não há servidor de retransmissão configurado. No mesmo Wi-Fi a conversa funciona assim mesmo; é com os dois celulares no 4G que ela pode não conectar."
               />
-            )}
-            {rede.retransmissor > 0 && (
-              <Veredito ok texto="O retransmissor respondeu." />
+            ) : turn.motivo === "sem-autorizacao" ? (
+              <Veredito
+                atencao
+                texto="Para testar o retransmissor aqui, entre com a sua conta de funcionário: por segurança ele só responde a quem está logado ou a uma chamada acontecendo."
+              />
+            ) : (
+              <Veredito
+                ok={false}
+                texto="O retransmissor está configurado mas não respondeu. Avise quem cuida do sistema."
+              />
             )}
           </>
         )}

@@ -157,19 +157,33 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   pelo canal, e a tela do outro sai da conversa junto. Quando é o visitante que
   desliga, ele também marca a visita como `cancelada`, e o painel guarda o id em
   `desistiram` para não voltar a tocar enquanto o banco não confirma.
-- **Falta um servidor TURN, e isso é a causa provável de "não sai o áudio".**
-  O STUN só diz a cada celular qual é o próprio endereço público. No 4G das
-  operadoras brasileiras milhares de clientes dividem o mesmo IP (CGNAT), e
-  dois celulares nessa situação não conseguem falar direto: a conexão fica em
-  `connecting` e depois `failed`, mesmo com o microfone autorizado. Quem
-  resolve é um TURN, que fica no meio e repassa o áudio.
-  - O código já está pronto para receber um: basta definir na Vercel
-    `NEXT_PUBLIC_TURN_URL`, `NEXT_PUBLIC_TURN_USUARIO` e
-    `NEXT_PUBLIC_TURN_SENHA` e publicar de novo. Sem elas, só STUN.
-  - Serviço gratuito exige conta (Metered Open Relay, Cloudflare Realtime),
-    então essa parte depende do usuário criar a conta.
+- **O servidor TURN é o da Cloudflare Realtime**, e sem ele a voz não
+  conecta com os dois celulares no 4G: o STUN só diz a cada aparelho qual é
+  o próprio endereço público, e no 4G brasileiro milhares de clientes
+  dividem o mesmo IP (CGNAT). Sem TURN a conexão fica em `connecting` e
+  depois `failed`, mesmo com o microfone autorizado.
+  - Duas variáveis na Vercel ligam tudo: `CLOUDFLARE_TURN_KEY_ID` e
+    `CLOUDFLARE_TURN_KEY_SECRET`. **Nenhuma das duas é `NEXT_PUBLIC_`**, e
+    não pode ser: quem tem a chave usa o retransmissor da Cloudflare para
+    passar qualquer tráfego, na conta do dono. Sem elas, só STUN, e tudo
+    continua funcionando no mesmo Wi-Fi.
+  - Quem fala com a Cloudflare é `src/app/api/turn/route.ts`, no servidor.
+    O navegador recebe só uma senha temporária de uma hora, por
+    `servidoresDeVoz()` em `src/lib/chamada.ts`, que guarda a resposta.
+  - **A rota não entrega credencial para qualquer um.** Exige o id de uma
+    visita que esteja mesmo acontecendo (`chamando` ou `dentro`) ou o token
+    de um funcionário logado. Uma visita cancelada deixa de autorizar na
+    hora. Esse é o motivo de `criarConexao` receber `servidores` em vez de
+    montar a lista sozinha.
+  - A rota precisa de `await connection()` (de `next/server`) na primeira
+    linha. Sem isso o Next pré-gera a resposta no build e serve para sempre
+    a mesma senha temporária, que nasce vencida. `export const dynamic` não
+    serve aqui: com `cacheComponents` ligado no next.config, o build falha.
+  - Dentro da rota, leia as variáveis por `ler("NOME")`, com o nome em
+    parâmetro. Escrito como `process.env.NOME`, o empacotador grava o valor
+    do build e trocar a chave na Vercel não teria efeito.
   - Teste rápido que dispensa TURN: os dois celulares no **mesmo Wi-Fi**. Se
-    funcionar ali e falhar no 4G, está confirmado que o que falta é o TURN.
+    funcionar ali e falhar no 4G, o que falta é o TURN.
 - **Autoplay do iPhone:** `ligarAudio` tenta tocar e devolve false quando o
   navegador recusa; as telas então mostram o botão "Toque aqui para ouvir".
   Nunca chame `audio.play()` sem tratar a recusa.

@@ -11,9 +11,10 @@
  * isso não basta e a voz não conecta. Quem resolve é um servidor TURN, que
  * fica no meio e repassa o áudio.
  *
- * O TURN é opcional e entra por variável de ambiente, sem mexer no código:
- * NEXT_PUBLIC_TURN_URL, NEXT_PUBLIC_TURN_USUARIO e NEXT_PUBLIC_TURN_SENHA.
- * Com elas configuradas na Vercel, a próxima publicação já usa o servidor.
+ * O TURN é o da Cloudflare, e a senha dele é temporária: quem a busca é
+ * `servidoresDeVoz`, na rota `/api/turn`. A chave de verdade fica só no
+ * servidor — ver o comentário de `src/app/api/turn/route.ts`. Sem chave
+ * configurada, tudo aqui continua funcionando pelo caminho direto.
  */
 
 import { marcarMicrofoneEmUso } from "./som";
@@ -39,23 +40,83 @@ const SERVIDORES_STUN: RTCIceServer = {
   ],
 };
 
-const turnUrl = process.env.NEXT_PUBLIC_TURN_URL?.trim();
-const turnUsuario = process.env.NEXT_PUBLIC_TURN_USUARIO?.trim();
-const turnSenha = process.env.NEXT_PUBLIC_TURN_SENHA?.trim();
+export type ServidoresDeVoz = {
+  /** O que entregar ao RTCPeerConnection. */
+  servidores: RTCIceServer[];
+  /** Veio retransmissor, e não só STUN? */
+  temRetransmissor: boolean;
+  /** Existe chave da Cloudflare configurada neste site? */
+  configurado: boolean;
+  motivo: string;
+};
 
-/** Há um servidor de retransmissão configurado? */
-export const temTurn = Boolean(turnUrl && turnUsuario && turnSenha);
+const SO_DIRETO: ServidoresDeVoz = {
+  servidores: [SERVIDORES_STUN],
+  temRetransmissor: false,
+  configurado: false,
+  motivo: "sem-resposta",
+};
 
-export const SERVIDORES_ICE: RTCIceServer[] = temTurn
-  ? [
-      SERVIDORES_STUN,
-      {
-        urls: turnUrl!.split(",").map((u) => u.trim()),
-        username: turnUsuario,
-        credential: turnSenha,
-      },
-    ]
-  : [SERVIDORES_STUN];
+/**
+ * A senha do retransmissor vale uma hora; guardar evita uma ida ao servidor
+ * a cada chamada. Quando não veio retransmissor, guarda por pouco tempo:
+ * pode ter sido só falta de autorização, e a próxima tentativa tem.
+ */
+let guardados: { valor: ServidoresDeVoz; validoAte: number } | null = null;
+
+/**
+ * Busca os servidores para esta chamada.
+ *
+ * `visitaId` é o que autoriza o visitante, que não tem login. Quem está
+ * logado é reconhecido pelo token, sem precisar passar nada.
+ */
+export async function servidoresDeVoz(
+  visitaId?: string | null,
+): Promise<ServidoresDeVoz> {
+  if (guardados && Date.now() < guardados.validoAte) return guardados.valor;
+
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    const endereco = visitaId
+      ? `/api/turn?visita=${encodeURIComponent(visitaId)}`
+      : "/api/turn";
+
+    const resposta = await fetch(endereco, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      cache: "no-store",
+    });
+    if (resposta.ok) {
+      const corpo = (await resposta.json()) as {
+        iceServers?: RTCIceServer[];
+        configurado?: boolean;
+        motivo?: string;
+      };
+      const vindos = Array.isArray(corpo.iceServers) ? corpo.iceServers : [];
+      const valor: ServidoresDeVoz = {
+        servidores: [SERVIDORES_STUN, ...vindos],
+        temRetransmissor: vindos.length > 0,
+        configurado: Boolean(corpo.configurado),
+        motivo: corpo.motivo ?? "ok",
+      };
+      guardados = {
+        valor,
+        validoAte: Date.now() + (valor.temRetransmissor ? 45 : 1) * 60_000,
+      };
+      return valor;
+    }
+  } catch {
+    // servidor fora do ar, sem internet: segue pelo caminho direto
+  }
+
+  guardados = { valor: SO_DIRETO, validoAte: Date.now() + 30_000 };
+  return SO_DIRETO;
+}
+
+/** Esquece a senha guardada. Útil quando o funcionário entra ou sai. */
+export function esquecerServidoresDeVoz() {
+  guardados = null;
+}
 
 /** Canal de combinação da chamada, um por visita. */
 export function abrirCanal(
@@ -202,6 +263,8 @@ export function liberarMicrofone() {
 }
 
 type OpcoesConexao = {
+  /** De `servidoresDeVoz`. Sem eles a chamada só funciona no mesmo Wi-Fi. */
+  servidores: RTCIceServer[];
   microfone: MediaStream | null;
   aoGerarCandidato: (candidato: RTCIceCandidateInit) => void;
   aoChegarAudio: (faixa: MediaStream) => void;
@@ -209,12 +272,13 @@ type OpcoesConexao = {
 };
 
 export function criarConexao({
+  servidores,
   microfone,
   aoGerarCandidato,
   aoChegarAudio,
   aoMudarEstado,
 }: OpcoesConexao): RTCPeerConnection {
-  const conexao = new RTCPeerConnection({ iceServers: SERVIDORES_ICE });
+  const conexao = new RTCPeerConnection({ iceServers: servidores });
 
   microfone
     ?.getAudioTracks()
@@ -275,7 +339,8 @@ export type Diagnostico = {
  * Checa o que este celular consegue na rede em que está, sem precisar de
  * ninguém do outro lado: é o teste da página /teste-de-voz.
  */
-export function testarRede(segundos = 8): Promise<Diagnostico> {
+export async function testarRede(segundos = 8): Promise<Diagnostico> {
+  const { servidores } = await servidoresDeVoz();
   return new Promise((resolver) => {
     const resultado: Diagnostico = {
       local: 0,
@@ -286,7 +351,7 @@ export function testarRede(segundos = 8): Promise<Diagnostico> {
 
     let conexao: RTCPeerConnection;
     try {
-      conexao = new RTCPeerConnection({ iceServers: SERVIDORES_ICE });
+      conexao = new RTCPeerConnection({ iceServers: servidores });
     } catch {
       resultado.erro = "Este navegador não faz chamadas de voz.";
       resolver(resultado);

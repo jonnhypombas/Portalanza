@@ -21,6 +21,7 @@ import {
 import {
   abrirCanal,
   capturarMicrofone,
+  servidoresDeVoz,
   criarConexao,
   encerrarConexao,
   ligarAudio,
@@ -229,7 +230,12 @@ export default function Painel() {
     });
     canalRef.current = canal;
 
+    // A senha do retransmissor é buscada agora, com o id da visita: é ela
+    // que faz a voz passar quando os dois lados estão no 4G.
+    const { servidores } = await servidoresDeVoz(visita.id);
+
     const conexao = criarConexao({
+      servidores,
       microfone,
       aoGerarCandidato: (candidato) =>
         canal.enviar({ tipo: "candidato", candidato }),
