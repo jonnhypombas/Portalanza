@@ -52,6 +52,12 @@ export type RespostaTurn = {
   configurado: boolean;
   /** Em uma palavra, por que veio (ou não veio) retransmissor. */
   motivo: "ok" | "sem-chave" | "sem-autorizacao" | "cloudflare-recusou";
+  /**
+   * O que a Cloudflare respondeu quando recusou. Só vai para funcionário
+   * logado: é diagnóstico, não é para ficar exposto na internet. Nunca
+   * contém a chave nem o segredo — só o código e a mensagem de erro.
+   */
+  detalhe?: string;
 };
 
 function responder(corpo: RespostaTurn) {
@@ -148,10 +154,14 @@ export async function GET(pedido: Request) {
       },
     );
     if (!resposta.ok) {
+      const texto = await resposta.text().catch(() => "");
       return responder({
         iceServers: [],
         configurado: true,
         motivo: "cloudflare-recusou",
+        detalhe: funcionario
+          ? `${resposta.status} ${texto.slice(0, 300)}`
+          : undefined,
       });
     }
     const dados = (await resposta.json()) as { iceServers?: RTCIceServer[] };
@@ -161,11 +171,12 @@ export async function GET(pedido: Request) {
       configurado: true,
       motivo: servidores.length ? "ok" : "cloudflare-recusou",
     });
-  } catch {
+  } catch (erro) {
     return responder({
       iceServers: [],
       configurado: true,
       motivo: "cloudflare-recusou",
+      detalhe: funcionario ? `sem resposta: ${String(erro).slice(0, 200)}` : undefined,
     });
   }
 }
