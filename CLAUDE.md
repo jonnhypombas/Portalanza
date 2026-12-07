@@ -109,7 +109,20 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
 - O microfone do visitante é pedido no toque do botão "Chamar", para a voz já
   estar pronta quando atenderem. Negar não impede a chamada.
 - O painel toca e vibra enquanto houver chamada para o setor da pessoa logada
-  (`src/lib/toque.ts`, som gerado no navegador, sem arquivo).
+  (`src/lib/toque.ts`, sobre `src/lib/som.ts`).
+- **Nunca faça som com a Web Audio API neste projeto.** No iPhone a chavinha
+  do silencioso cala tudo que sai pela Web Audio, e ninguém na obra lembra de
+  tirar o celular do silencioso — foi assim que o primeiro teste em campo
+  voltou com `SOM:FALHOU`. `src/lib/som.ts` monta um WAV na memória e toca
+  por um `<audio>`, que o iPhone trata como mídia e deixa passar. Também
+  declara `navigator.audioSession.type` (Safari 17+).
+- Com o microfone ligado a sessão precisa ser `play-and-record`, não
+  `playback`, senão o iPhone pode cortar o microfone no meio da conversa.
+  Quem cuida disso é `marcarMicrofoneEmUso`, chamada por `capturarMicrofone`
+  e por `encerrarConexao`. Não mexa em `audioSession.type` fora de som.ts.
+- O celular só libera áudio para uma página que já recebeu um toque da
+  pessoa. O painel chama `prepararSomNaPrimeiraInteracao` ao abrir, e as duas
+  telas chamam `desbloquearSom` dentro do clique que inicia ou atende.
 - A chamada toma a tela inteira **dos dois lados**
   (`src/components/TelaChamada.tsx`), como um telefone:
   - funcionário: `ChamadaRecebida` (nome, empresa, motivo, tempo tocando,

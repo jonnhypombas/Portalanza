@@ -10,7 +10,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Check, Mic, Volume2, Wifi, X } from "lucide-react";
+import { Check, Mic, TriangleAlert, Volume2, Wifi, X } from "lucide-react";
 import { Cabecalho } from "@/components/Cabecalho";
 import { Botao, estiloCartao } from "@/components/ui";
 import {
@@ -19,6 +19,7 @@ import {
   testarRede,
   type Diagnostico,
 } from "@/lib/chamada";
+import { apitar } from "@/lib/som";
 
 type Resposta = "sim" | "nao" | null;
 
@@ -49,17 +50,34 @@ function Passo({
   );
 }
 
-function Veredito({ ok, texto }: { ok: boolean; texto: string }) {
+const vereditos = {
+  ok: "bg-emerald-50 text-emerald-900 ring-emerald-600/20",
+  atencao: "bg-amber-50 text-amber-900 ring-amber-600/25",
+  erro: "bg-red-50 text-red-800 ring-red-600/20",
+} as const;
+
+function Veredito({
+  ok,
+  atencao,
+  texto,
+}: {
+  ok?: boolean;
+  atencao?: boolean;
+  texto: string;
+}) {
+  const tom = atencao ? "atencao" : ok ? "ok" : "erro";
   return (
     <div
-      className={`flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm font-medium leading-relaxed ring-1 ring-inset ${
-        ok
-          ? "bg-emerald-50 text-emerald-900 ring-emerald-600/20"
-          : "bg-red-50 text-red-800 ring-red-600/20"
-      }`}
+      className={`flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm font-medium leading-relaxed ring-1 ring-inset ${vereditos[tom]}`}
     >
       <span className="mt-0.5 shrink-0" aria-hidden>
-        {ok ? <Check size={16} strokeWidth={3} /> : <X size={16} strokeWidth={3} />}
+        {tom === "ok" ? (
+          <Check size={16} strokeWidth={3} />
+        ) : tom === "atencao" ? (
+          <TriangleAlert size={16} strokeWidth={2.6} />
+        ) : (
+          <X size={16} strokeWidth={3} />
+        )}
       </span>
       {texto}
     </div>
@@ -71,28 +89,11 @@ export default function TesteDeVoz() {
   const [tocou, setTocou] = useState(false);
   const [ouviu, setOuviu] = useState<Resposta>(null);
 
-  function tocarApito() {
-    const Contexto =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!Contexto) return;
-    const contexto = new Contexto();
-    void contexto.resume();
-    const agora = contexto.currentTime;
-    const volume = contexto.createGain();
-    volume.connect(contexto.destination);
-    volume.gain.setValueAtTime(0, agora);
-    volume.gain.linearRampToValueAtTime(0.25, agora + 0.05);
-    volume.gain.setValueAtTime(0.25, agora + 1.2);
-    volume.gain.linearRampToValueAtTime(0, agora + 1.3);
-    const oscilador = contexto.createOscillator();
-    oscilador.frequency.value = 660;
-    oscilador.connect(volume);
-    oscilador.start(agora);
-    oscilador.stop(agora + 1.3);
-    window.setTimeout(() => void contexto.close(), 1800);
+  const [recusado, setRecusado] = useState(false);
+
+  async function tocarApito() {
     setTocou(true);
+    setRecusado(!(await apitar()));
   }
 
   // --------------------------------------------------------------- microfone
@@ -195,12 +196,17 @@ export default function TesteDeVoz() {
 
       <Passo numero={1} titulo="O som do celular" icone={<Volume2 size={21} strokeWidth={2.1} aria-hidden />}>
         <p className="text-sm leading-relaxed text-suave">
-          Deixe o volume no máximo e tire do silencioso. No iPhone, confira a
-          chavinha na lateral.
+          Ponha o volume no máximo e toque no botão.
         </p>
-        <Botao onClick={tocarApito}>
+        <Botao onClick={() => void tocarApito()}>
           {tocou ? "Tocar de novo" : "Tocar um apito"}
         </Botao>
+        {recusado && (
+          <Veredito
+            ok={false}
+            texto="O navegador recusou tocar o som. Feche e abra a página de novo e toque no botão antes de qualquer outra coisa."
+          />
+        )}
         {tocou && ouviu === null && (
           <div className="flex gap-3">
             <Botao variante="claro" onClick={() => setOuviu("sim")}>
@@ -215,7 +221,7 @@ export default function TesteDeVoz() {
         {ouviu === "nao" && (
           <Veredito
             ok={false}
-            texto="O problema é o som do aparelho, não a chamada: volume, silencioso ou um fone conectado."
+            texto="Confira três coisas e toque de novo: o volume no máximo, nenhum fone de ouvido conectado e, no iPhone, a chavinha da lateral virada para o lado da tela (sem a tarja laranja à mostra)."
           />
         )}
       </Passo>
@@ -284,8 +290,8 @@ export default function TesteDeVoz() {
             />
             {rede.publico > 0 && rede.retransmissor === 0 && (
               <Veredito
-                ok={false}
-                texto="Não há servidor de retransmissão. Dois celulares no 4G provavelmente não vão se ouvir — é o que falta contratar."
+                atencao
+                texto="Não há servidor de retransmissão. No mesmo Wi-Fi a conversa funciona assim mesmo; é com os dois celulares no 4G que ela pode não conectar."
               />
             )}
             {rede.retransmissor > 0 && (

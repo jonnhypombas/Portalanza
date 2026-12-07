@@ -28,6 +28,7 @@ import {
   type Sinal,
 } from "@/lib/chamada";
 import { tocar } from "@/lib/toque";
+import { desbloquearSom, prepararSomNaPrimeiraInteracao } from "@/lib/som";
 import {
   assinarVisitas,
   autorizarEntrada,
@@ -87,6 +88,9 @@ export default function Painel() {
     const intervalo = window.setInterval(() => setAgora(Date.now()), 500);
     return () => window.clearInterval(intervalo);
   }, []);
+
+  // A chamada chega sozinha: o som precisa já estar liberado quando chegar.
+  useEffect(() => prepararSomNaPrimeiraInteracao(), []);
 
   useEffect(() => {
     let ativo = true;
@@ -208,6 +212,7 @@ export default function Painel() {
   }
 
   async function aceitar(visita: Visita) {
+    desbloquearSom();
     toqueRef.current?.parar();
     toqueRef.current = null;
     setEmChamada(visita);

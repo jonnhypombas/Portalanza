@@ -16,6 +16,7 @@
  * Com elas configuradas na Vercel, a próxima publicação já usa o servidor.
  */
 
+import { marcarMicrofoneEmUso } from "./som";
 import { supabase } from "./supabase";
 
 export type Sinal =
@@ -85,7 +86,7 @@ export function abrirCanal(
 export async function capturarMicrofone(): Promise<MediaStream | null> {
   if (typeof navigator === "undefined" || !navigator.mediaDevices) return null;
   try {
-    return await navigator.mediaDevices.getUserMedia({
+    const microfone = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
@@ -93,6 +94,8 @@ export async function capturarMicrofone(): Promise<MediaStream | null> {
       },
       video: false,
     });
+    marcarMicrofoneEmUso(true);
+    return microfone;
   } catch {
     return null;
   }
@@ -227,7 +230,10 @@ export function encerrarConexao(
   conexao: RTCPeerConnection | null,
   microfone: MediaStream | null,
 ) {
-  microfone?.getTracks().forEach((faixa) => faixa.stop());
+  if (microfone) {
+    microfone.getTracks().forEach((faixa) => faixa.stop());
+    marcarMicrofoneEmUso(false);
+  }
   if (!conexao) return;
   conexao.onicecandidate = null;
   conexao.ontrack = null;

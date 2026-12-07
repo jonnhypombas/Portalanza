@@ -14,6 +14,7 @@ import {
   type EstadoVoz,
 } from "@/components/TelaChamada";
 import { tocarChamando, type Toque } from "@/lib/toque";
+import { desbloquearSom } from "@/lib/som";
 import {
   abrirCanal,
   capturarMicrofone,
@@ -231,6 +232,10 @@ export default function Visitante() {
     if (!setor) return;
     setEnviando(true);
     setErro("");
+
+    // Ainda dentro do toque da pessoa no botão: é o momento em que o
+    // celular aceita liberar o som para o resto da chamada.
+    desbloquearSom();
 
     // Pede o microfone agora, no toque do botão, para a voz já estar
     // pronta quando alguém atender. Negar não impede a chamada.
