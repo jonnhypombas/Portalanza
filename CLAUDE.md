@@ -94,8 +94,37 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   por política de RLS: o Postgres só deixa um `UPDATE` com `WHERE` alterar
   linhas que o usuário também consegue ler, então uma política de update para
   `anon` responde 204 e não muda nada (foi o que aconteceu em
-  `0003_politica_cancelar_visita.sql`, corrigido em `0004`). Hoje são duas
-  funções `security definer`: `status_da_visita` e `cancelar_visita`.
+  `0003_politica_cancelar_visita.sql`, corrigido em `0004`). Hoje são quatro
+  funções `security definer`: `status_da_visita`, `cancelar_visita`,
+  `abrir_visita` e `selfie_permitida`.
+
+## CPF e foto do visitante (migração 0005)
+
+- **O CPF não fica em `visitas`.** Ele mora em `visitas_documento`, uma
+  tabela sem nenhuma política de leitura: nem o funcionário logado nem o
+  Realtime conseguem buscar. Não é a tela que esconde — é o banco que não
+  entrega. Quem precisar (polícia, processo) lê pelo painel do Supabase,
+  com a chave de serviço. **Nunca mova o CPF para `visitas`**: a tabela é
+  transmitida inteira pelo Realtime para quem está logado.
+- Quem confere o CPF é `cpf_valido` no banco; `src/lib/cpf.ts` tem a mesma
+  conta só para avisar a pessoa enquanto ela digita. Confere os dígitos
+  verificadores e recusa os repetidos (111.111.111-11). **Não diz se o CPF
+  existe na Receita** — isso exigiria serviço pago.
+- A visita é aberta por `abrir_visita`, que grava visita e CPF na mesma
+  transação. O INSERT direto em `visitas` foi fechado: era por onde passaria
+  uma visita sem documento.
+- A foto vai para o balde `selfies`, privado, em `<id da visita>/selfie.jpg`.
+  O visitante só consegue enviar se aquele id for de uma visita `chamando`
+  (função `selfie_permitida`) — é o que impede usarem o balde como
+  hospedagem. Só funcionário logado lê, e por endereço assinado.
+- **Não use `upsert` ao enviar a foto.** Ele faz o armazenamento exigir
+  permissão de alteração, que o visitante não tem nem deve ter; com ela,
+  daria para trocar a foto de uma visita já aberta. O id é sorteado, então
+  o caminho nunca se repete.
+- A foto sobe depois de a visita existir, porque é a visita que autoriza o
+  envio. Isso não atrasa a portaria: quem faz tocar é a linha no banco. O
+  painel busca a foto com algumas tentativas e, não vindo, mostra as
+  iniciais, como era antes.
 - Chaves no código: `NEXT_PUBLIC_SUPABASE_URL` e
   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, já configuradas na Vercel e em
   `.env.local`. São publicáveis de propósito; quem protege os dados é o RLS.

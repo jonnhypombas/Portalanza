@@ -35,12 +35,30 @@ function relogio(segundos: number): string {
   return `${m}:${s}`;
 }
 
-function Identificacao({ visita }: { visita: Visita }) {
+/**
+ * O rosto e os dados de quem está chamando.
+ *
+ * A foto é a selfie que o visitante tirou no portão, e é o ponto todo da
+ * tela: quem atende decide se abre o portão olhando para a pessoa. Ela
+ * sobe para o armazenamento logo depois de a chamada começar, então pode
+ * levar um instante para chegar — enquanto não chega, ficam as iniciais,
+ * que é como era antes.
+ */
+function Identificacao({ visita, foto }: { visita: Visita; foto?: string | null }) {
   return (
     <>
-      <span className="flex h-28 w-28 items-center justify-center rounded-full bg-white/15 text-4xl font-semibold text-white">
-        {iniciais(visita.nome)}
-      </span>
+      {foto ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={foto}
+          alt={`Foto de ${visita.nome}, tirada no portão`}
+          className="h-28 w-28 rounded-full object-cover ring-2 ring-inset ring-white/25"
+        />
+      ) : (
+        <span className="flex h-28 w-28 items-center justify-center rounded-full bg-white/15 text-4xl font-semibold text-white">
+          {iniciais(visita.nome)}
+        </span>
+      )}
       <div className="text-center">
         <h1 className="text-3xl font-semibold tracking-tight text-white">
           {visita.nome}
@@ -60,6 +78,8 @@ function Identificacao({ visita }: { visita: Visita }) {
 
 type PropsRecebendo = {
   visita: Visita;
+  /** Endereço temporário da selfie. Null enquanto ela não subiu. */
+  foto?: string | null;
   segundos: number;
   aoAceitar: () => void;
   aoRecusar: () => void;
@@ -67,6 +87,7 @@ type PropsRecebendo = {
 
 export function ChamadaRecebida({
   visita,
+  foto,
   segundos,
   aoAceitar,
   aoRecusar,
@@ -86,7 +107,7 @@ export function ChamadaRecebida({
           </span>
           Chamada na portaria
         </p>
-        <Identificacao visita={visita} />
+        <Identificacao visita={visita} foto={foto} />
         <p className="text-sm tabular-nums text-white/45">
           tocando há {relogio(segundos)}
         </p>
@@ -123,6 +144,7 @@ export function ChamadaRecebida({
 
 type PropsEmChamada = {
   visita: Visita;
+  foto?: string | null;
   estadoVoz: EstadoVoz;
   segundos: number;
   mudo: boolean;
@@ -171,6 +193,7 @@ function AvisoSemVoz({ comTelefone }: { comTelefone: boolean }) {
 
 export function ChamadaEmAndamento({
   visita,
+  foto,
   estadoVoz,
   segundos,
   mudo,
@@ -193,7 +216,7 @@ export function ChamadaEmAndamento({
         <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-400">
           {rotuloVoz[estadoVoz]}
         </p>
-        <Identificacao visita={visita} />
+        <Identificacao visita={visita} foto={foto} />
         <p className="text-sm tabular-nums text-white/45">
           {relogio(segundos)}
         </p>

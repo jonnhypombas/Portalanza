@@ -40,6 +40,7 @@ import {
   recusarEntrada,
   registrarDesistencia,
   sair,
+  urlDaSelfie,
   type Funcionario,
   type Visita,
 } from "@/lib/portaria";
@@ -77,6 +78,18 @@ export default function Painel() {
   const conexaoRef = useRef<RTCPeerConnection | null>(null);
   const canalRef = useRef<Canal | null>(null);
   const microfoneRef = useRef<MediaStream | null>(null);
+
+  /**
+   * As fotos dos visitantes, por id da visita.
+   *
+   * O balde é privado, então cada foto precisa de um endereço assinado.
+   * E ela sobe logo DEPOIS de a chamada começar a tocar, para que a
+   * portaria toque na mesma hora — por isso pode não estar lá na primeira
+   * tentativa, e a busca se repete por alguns segundos. Enquanto não vem,
+   * a tela mostra as iniciais.
+   */
+  const [fotos, setFotos] = useState<Record<string, string>>({});
+  const fotosPedidas = useRef<Set<string>>(new Set());
   const candidatosRef = useRef<RTCIceCandidateInit[]>([]);
   const toqueRef = useRef<{ parar: () => void } | null>(null);
 
@@ -144,6 +157,32 @@ export default function Painel() {
   // A chamada mais antiga toma a tela inteira, como um telefone tocando.
   const recebendo =
     !emChamada && !liberada ? (chamandoVoce[0] ?? null) : null;
+
+  // Busca a foto de quem está na tela, com algumas tentativas: ela sobe
+  // depois que a portaria já começou a tocar.
+  useEffect(() => {
+    const visita = recebendo ?? emChamada;
+    if (!visita?.tem_selfie || fotosPedidas.current.has(visita.id)) return;
+    fotosPedidas.current.add(visita.id);
+
+    let valendo = true;
+    let tentativas = 0;
+    const buscar = async () => {
+      const url = await urlDaSelfie(visita.id);
+      if (!valendo) return;
+      if (url) {
+        setFotos((atuais) => ({ ...atuais, [visita.id]: url }));
+        return;
+      }
+      tentativas += 1;
+      if (tentativas < 8) window.setTimeout(buscar, 1200);
+    };
+    void buscar();
+
+    return () => {
+      valendo = false;
+    };
+  }, [recebendo, emChamada]);
 
   useEffect(() => {
     const deveTocar = recebendo !== null;
@@ -313,6 +352,7 @@ export default function Painel() {
       {recebendo && (
         <ChamadaRecebida
           visita={recebendo}
+          foto={fotos[recebendo.id]}
           segundos={segundosDesde(recebendo.criada_em, agora)}
           aoAceitar={() => void aceitar(recebendo)}
           aoRecusar={() => void decidir(recebendo, recusarEntrada)}
@@ -322,6 +362,7 @@ export default function Painel() {
       {emChamada && (
         <ChamadaEmAndamento
           visita={emChamada}
+          foto={fotos[emChamada.id]}
           estadoVoz={estadoVoz}
           segundos={
             inicioConversa ? Math.floor((agora - inicioConversa) / 1000) : 0

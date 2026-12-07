@@ -7,6 +7,8 @@ import { Cabecalho } from "@/components/Cabecalho";
 import { IconeSetor } from "@/components/IconeSetor";
 import { Aviso, AreaTexto, Botao, Campo, Desfecho } from "@/components/ui";
 import { SETORES, type Setor } from "@/lib/setores";
+import { cpfValido, formatarCpf } from "@/lib/cpf";
+import { CapturaDeSelfie, type Selfie } from "@/components/CapturaDeSelfie";
 import { cancelarVisita, criarVisita, statusDaVisita } from "@/lib/portaria";
 import {
   ChamadaSaindo,
@@ -50,6 +52,8 @@ export default function Visitante() {
   const [empresa, setEmpresa] = useState("");
   const [telefone, setTelefone] = useState("");
   const [motivo, setMotivo] = useState("");
+  const [cpf, setCpf] = useState("");
+  const [selfie, setSelfie] = useState<Selfie | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
   const [atendido, setAtendido] = useState(false);
@@ -241,6 +245,9 @@ export default function Visitante() {
     setEmpresa("");
     setTelefone("");
     setMotivo("");
+    setCpf("");
+    if (selfie) URL.revokeObjectURL(selfie.url);
+    setSelfie(null);
     setErro("");
     setInicioChamada(null);
     setInicioConversa(null);
@@ -249,6 +256,17 @@ export default function Visitante() {
   async function chamar(evento: React.FormEvent) {
     evento.preventDefault();
     if (!setor) return;
+
+    // Conferido aqui só para avisar antes; quem recusa de verdade é o banco.
+    if (!cpfValido(cpf)) {
+      setErro("Esse CPF não existe. Confira os números e tente de novo.");
+      return;
+    }
+    if (!selfie) {
+      setErro("Tire a foto antes de chamar: é ela que aparece para quem atender.");
+      return;
+    }
+
     setEnviando(true);
     setErro("");
 
@@ -272,6 +290,8 @@ export default function Visitante() {
       telefone,
       motivo,
       setor_id: setor.id,
+      cpf,
+      selfie: selfie.blob,
     });
 
     if (!id) {
@@ -376,6 +396,21 @@ export default function Visitante() {
               minLength={8}
             />
 
+            <Campo
+              rotulo="CPF"
+              value={cpf}
+              onChange={(e) => setCpf(formatarCpf(e.target.value))}
+              inputMode="numeric"
+              placeholder="000.000.000-00"
+              required
+              aria-invalid={cpf.length === 14 && !cpfValido(cpf)}
+              dica={
+                cpf.length === 14 && !cpfValido(cpf)
+                  ? "Esse CPF não existe. Confira os números."
+                  : "Fica só no registro da obra. Quem você está chamando não vê."
+              }
+            />
+
             <AreaTexto
               rotulo="Motivo da visita"
               value={motivo}
@@ -390,6 +425,8 @@ export default function Visitante() {
                 {erro}
               </Aviso>
             )}
+
+            <CapturaDeSelfie selfie={selfie} aoTirar={setSelfie} />
 
             {/* O aviso do microfone vem antes do botão de propósito: depois
                 dele, a pessoa já tocou e o recado chega tarde. */}
