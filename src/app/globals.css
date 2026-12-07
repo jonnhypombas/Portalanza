@@ -1,25 +1,27 @@
 @import "tailwindcss";
 
 /*
- * Paleta da portaria. Azul profundo de identidade, cinza levemente frio de
- * fundo e âmbar de sinalização — as cores de um canteiro de obra.
+ * Paleta da portaria, construída sobre o verde da Iben (#204f50, medido no
+ * cabeçalho de iben.eng.br), com âmbar de sinalização e um cinza de fundo
+ * levemente esverdeado para combinar.
  *
  * Sem tema escuro automático de propósito: a tela é usada na portaria, sob
  * sol forte, onde fundo claro com texto escuro é mais legível. As telas de
  * chamada são escuras por escolha, para parecerem um telefone tocando.
  */
 :root {
-  --background: #eef0f4;
+  --background: #eef1f0;
   --superficie: #ffffff;
-  --foreground: #0e141c;
-  --suave: #5b6675;
+  --foreground: #101715;
+  --suave: #5a6765;
 
-  --brand: #0d4ea6;
-  --brand-dark: #0a3a7d;
-  --brand-claro: #e9f0fb;
+  /* o verde da marca Iben */
+  --brand: #204f50;
+  --brand-dark: #143536;
+  --brand-claro: #e4eeed;
 
-  --noite: #0b1726;
-  --noite-alta: #13263c;
+  --noite: #0b2122;
+  --noite-alta: #16383a;
 }
 
 @theme inline {
@@ -38,18 +40,18 @@
   /* Sombras em duas camadas: uma rente, que recorta do fundo, e uma difusa,
      que dá o peso. Sombra única fica chapada. */
   --shadow-cartao:
-    0 1px 2px rgb(14 20 28 / 0.05), 0 6px 20px -8px rgb(14 20 28 / 0.12);
+    0 1px 2px rgb(16 23 21 / 0.05), 0 6px 20px -8px rgb(16 23 21 / 0.12);
   --shadow-botao:
-    0 1px 2px rgb(13 78 166 / 0.25), 0 8px 18px -8px rgb(13 78 166 / 0.45);
-  --shadow-flutuante: 0 18px 50px -18px rgb(14 20 28 / 0.45);
+    0 1px 2px rgb(32 79 80 / 0.3), 0 8px 18px -8px rgb(32 79 80 / 0.55);
+  --shadow-flutuante: 0 18px 50px -18px rgb(11 33 34 / 0.5);
 }
 
 body {
-  /* O leve clarão azulado no topo tira o ar de página em branco. */
+  /* O leve clarão verde no topo tira o ar de página em branco. */
   background:
     radial-gradient(
       70rem 40rem at 50% -14rem,
-      rgb(13 78 166 / 0.14),
+      rgb(32 79 80 / 0.16),
       transparent 70%
     ),
     var(--background);

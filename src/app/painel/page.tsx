@@ -36,6 +36,7 @@ import {
   liberarSaida,
   listarVisitas,
   recusarEntrada,
+  registrarDesistencia,
   sair,
   type Funcionario,
   type Visita,
@@ -178,7 +179,10 @@ export default function Painel() {
     if (sinal.tipo === "encerrada") {
       setDesistiram((atuais) => [...atuais, visita.id]);
       desligar(false);
-      void recarregar();
+      // Encerra também no banco: se o pedido do visitante não chegou, esta
+      // é a única coisa que impede a chamada de tocar para sempre.
+      await registrarDesistencia(visita.id);
+      await recarregar();
       return;
     }
 

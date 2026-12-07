@@ -151,6 +151,23 @@ export async function recusarEntrada(id: string, funcionarioId: string) {
   });
 }
 
+/**
+ * Encerra a chamada do lado de quem atendeu, quando o visitante desliga.
+ *
+ * É uma rede de segurança: o visitante também cancela do aparelho dele, mas
+ * se aquele pedido se perder — ele fechou o navegador, saiu da área de
+ * cobertura, acabou a bateria — a chamada ficaria tocando para sempre para
+ * todo mundo. Quem atendeu está logado e consegue encerrar.
+ */
+export async function registrarDesistencia(id: string) {
+  const { error } = await supabase
+    .from("visitas")
+    .update({ status: "cancelada" })
+    .eq("id", id)
+    .eq("status", "chamando");
+  return error?.message ?? null;
+}
+
 export async function liberarSaida(id: string, funcionarioId: string) {
   return decidir(id, {
     status: "saiu",
