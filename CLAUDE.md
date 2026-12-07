@@ -162,11 +162,23 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   o próprio endereço público, e no 4G brasileiro milhares de clientes
   dividem o mesmo IP (CGNAT). Sem TURN a conexão fica em `connecting` e
   depois `failed`, mesmo com o microfone autorizado.
-  - Duas variáveis na Vercel ligam tudo: `CLOUDFLARE_TURN_KEY_ID` e
-    `CLOUDFLARE_TURN_KEY_SECRET`. **Nenhuma das duas é `NEXT_PUBLIC_`**, e
-    não pode ser: quem tem a chave usa o retransmissor da Cloudflare para
-    passar qualquer tráfego, na conta do dono. Sem elas, só STUN, e tudo
-    continua funcionando no mesmo Wi-Fi.
+  - Duas variáveis na Vercel ligam tudo: `CLOUDFLARE_TURN_TOKEN` (o **Turn
+    Token**, que identifica a chave) e `CLOUDFLARE_API_TOKEN` (o **API
+    Token**, que é o segredo). Os nomes repetem de propósito os rótulos do
+    painel da Cloudflare: na primeira tentativa foi colado o App ID do SFU,
+    que é outro produto, e a Cloudflare respondeu `cannot find specified
+    key`. **Nenhuma das duas é `NEXT_PUBLIC_`**, e não pode ser: quem tem o
+    API Token usa o retransmissor da Cloudflare para passar qualquer
+    tráfego, na conta do dono. Sem elas, só STUN, e tudo continua
+    funcionando no mesmo Wi-Fi.
+  - O TURN fica em `dash.cloudflare.com/?to=/:account/realtime/turn`. O
+    `/realtime/sfu` ao lado é o outro produto, o que mostra App ID e App
+    Secret — não serve aqui.
+  - Quando a Cloudflare recusa com 404, a rota tenta de novo com os dois
+    valores trocados só para saber se é esse o engano, e conta no campo
+    `detalhe` — que só vai para funcionário logado, nunca para a internet
+    aberta. Ela não usa os valores trocados: a configuração tem que ficar
+    certa.
   - Quem fala com a Cloudflare é `src/app/api/turn/route.ts`, no servidor.
     O navegador recebe só uma senha temporária de uma hora, por
     `servidoresDeVoz()` em `src/lib/chamada.ts`, que guarda a resposta.

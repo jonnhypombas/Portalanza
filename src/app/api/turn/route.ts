@@ -32,13 +32,42 @@ function ler(nome: string): string | undefined {
   return valor?.trim() || undefined;
 }
 
+/**
+ * Os dois nomes são os mesmos que aparecem no painel da Cloudflare, de
+ * propósito: na primeira tentativa foi colado ali o App ID do SFU, que é
+ * outro produto, e a Cloudflare respondeu "cannot find specified key".
+ * Nome igual ao do painel, menos chance de pegar o valor errado.
+ *
+ * - `CLOUDFLARE_TURN_TOKEN`: o **Turn Token**, que identifica a chave e vai
+ *   no endereço do pedido. Não é segredo, mas fica no servidor junto.
+ * - `CLOUDFLARE_API_TOKEN`: o **API Token**, que é o segredo de verdade e
+ *   vai no cabeçalho de autorização.
+ */
 function configuracao() {
   return {
-    chave: ler("CLOUDFLARE_TURN_KEY_ID"),
-    segredo: ler("CLOUDFLARE_TURN_KEY_SECRET"),
+    turnToken: ler("CLOUDFLARE_TURN_TOKEN"),
+    apiToken: ler("CLOUDFLARE_API_TOKEN"),
     supabase: ler("NEXT_PUBLIC_SUPABASE_URL"),
     chavePublica: ler("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"),
   };
+}
+
+/** Pede uma senha temporária à Cloudflare. */
+async function pedirACloudflare(turnToken: string, apiToken: string) {
+  return fetch(
+    `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(
+      turnToken,
+    )}/credentials/generate-ice-servers`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ ttl: VALIDADE }),
+      cache: "no-store",
+    },
+  );
 }
 
 /** Quanto tempo a senha temporária vale. Uma conversa dura minutos. */
@@ -118,8 +147,8 @@ export async function GET(pedido: Request) {
   // é o jeito de dizer "esta rota roda a cada pedido".
   await connection();
 
-  const { chave, segredo } = configuracao();
-  if (!chave || !segredo) {
+  const { turnToken, apiToken } = configuracao();
+  if (!turnToken || !apiToken) {
     return responder({ iceServers: [], configurado: false, motivo: "sem-chave" });
   }
 
@@ -141,26 +170,29 @@ export async function GET(pedido: Request) {
   }
 
   try {
-    const resposta = await fetch(
-      `https://rtc.live.cloudflare.com/v1/turn/keys/${chave}/credentials/generate-ice-servers`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${segredo}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ ttl: VALIDADE }),
-        cache: "no-store",
-      },
-    );
+    const resposta = await pedirACloudflare(turnToken, apiToken);
+
     if (!resposta.ok) {
       const texto = await resposta.text().catch(() => "");
+
+      // Trocar os dois de lugar é o engano mais fácil de cometer e o mais
+      // difícil de enxergar: a mensagem da Cloudflare é a mesma de uma
+      // chave inexistente. Então a gente testa, e conta — sem usar.
+      let trocados = false;
+      if (resposta.status === 404) {
+        trocados = (await pedirACloudflare(apiToken, turnToken).catch(
+          () => null,
+        ))?.ok === true;
+      }
+
       return responder({
         iceServers: [],
         configurado: true,
         motivo: "cloudflare-recusou",
         detalhe: funcionario
-          ? `${resposta.status} ${texto.slice(0, 300)}`
+          ? trocados
+            ? "os dois valores estão trocados: o Turn Token está em CLOUDFLARE_API_TOKEN e vice-versa"
+            : `${resposta.status} ${texto.slice(0, 300)}`
           : undefined,
       });
     }
