@@ -1,8 +1,24 @@
 "use client";
 
+import {
+  DoorOpen,
+  Mic,
+  MicOff,
+  Phone,
+  PhoneOff,
+  Volume2,
+  X,
+} from "lucide-react";
 import type { Visita } from "@/lib/portaria";
 
 export type EstadoVoz = "conectando" | "falando" | "sem-voz";
+
+/**
+ * Fundo das telas de chamada: escuro, como um telefone tocando, com um
+ * clarão atrás do rosto para a tela não ficar um retângulo chapado.
+ */
+const fundoChamada =
+  "fixed inset-0 z-50 flex flex-col items-center bg-noite bg-[radial-gradient(60rem_38rem_at_50%_22%,rgba(255,255,255,0.09),transparent_70%)] px-6 pb-12 pt-12";
 
 function iniciais(nome: string): string {
   const partes = nome.trim().split(/\s+/);
@@ -60,7 +76,7 @@ export function ChamadaRecebida({
       role="dialog"
       aria-modal="true"
       aria-label={`Chamada de ${visita.nome} na portaria`}
-      className="fixed inset-0 z-50 flex flex-col items-center bg-[#0b1726] px-6 pb-12 pt-12"
+      className={fundoChamada}
     >
       <div className="flex flex-1 flex-col items-center justify-center gap-5">
         <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.2em] text-white/55">
@@ -82,8 +98,8 @@ export function ChamadaRecebida({
           onClick={aoRecusar}
           className="flex flex-col items-center gap-2"
         >
-          <span className="flex h-20 w-20 items-center justify-center rounded-full bg-red-600 text-3xl font-bold text-white shadow-lg transition active:scale-95">
-            ✕
+          <span className="grid h-20 w-20 place-items-center rounded-full bg-red-600 text-white shadow-flutuante transition active:scale-95">
+            <X size={30} strokeWidth={3} aria-hidden />
           </span>
           <span className="text-sm font-medium text-white/70">Recusar</span>
         </button>
@@ -93,8 +109,8 @@ export function ChamadaRecebida({
           onClick={aoAceitar}
           className="flex flex-col items-center gap-2"
         >
-          <span className="flex h-20 w-20 animate-bounce items-center justify-center rounded-full bg-emerald-500 text-3xl font-bold text-white shadow-lg transition active:scale-95">
-            ✆
+          <span className="grid h-20 w-20 animate-bounce place-items-center rounded-full bg-emerald-500 text-white shadow-flutuante transition active:scale-95">
+            <Phone size={28} strokeWidth={2.4} aria-hidden />
           </span>
           <span className="text-sm font-medium text-white/70">Aceitar</span>
         </button>
@@ -134,9 +150,10 @@ function LiberarSom({ aoTocar }: { aoTocar: () => void }) {
     <button
       type="button"
       onClick={aoTocar}
-      className="w-full max-w-sm rounded-xl bg-amber-400 px-5 py-4 text-base font-semibold text-amber-950 shadow-lg transition active:scale-[0.99]"
+      className="flex w-full max-w-sm items-center justify-center gap-2.5 rounded-2xl bg-amber-400 px-5 py-4 text-base font-bold text-amber-950 shadow-flutuante transition active:scale-[0.99]"
     >
-      🔊 Toque aqui para ouvir
+      <Volume2 size={20} strokeWidth={2.4} aria-hidden />
+      Toque aqui para ouvir
     </button>
   );
 }
@@ -170,7 +187,7 @@ export function ChamadaEmAndamento({
       role="dialog"
       aria-modal="true"
       aria-label={`Conversa com ${visita.nome}`}
-      className="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-[#0b1726] px-6 pb-10 pt-12"
+      className={`${fundoChamada} overflow-y-auto`}
     >
       <div className="flex flex-1 flex-col items-center justify-center gap-5 py-6">
         <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-400">
@@ -190,8 +207,9 @@ export function ChamadaEmAndamento({
           type="button"
           onClick={aoLiberar}
           disabled={ocupado}
-          className="w-full rounded-2xl bg-emerald-500 px-5 py-5 text-lg font-semibold text-white shadow-lg transition active:scale-[0.99] disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-emerald-500 px-5 py-5 text-lg font-bold text-white shadow-flutuante transition active:scale-[0.99] disabled:opacity-50"
         >
+          <DoorOpen size={22} strokeWidth={2.3} aria-hidden />
           Abrir portão e liberar entrada
         </button>
 
@@ -199,14 +217,20 @@ export function ChamadaEmAndamento({
           <button
             type="button"
             onClick={aoAlternarMudo}
-            className="flex-1 rounded-xl border border-white/20 px-4 py-3.5 text-sm font-semibold text-white/80 transition active:scale-[0.99]"
+            className="flex flex-1 items-center justify-center gap-2 rounded-2xl border border-white/20 px-4 py-3.5 text-sm font-semibold text-white/80 transition active:scale-[0.99]"
           >
-            {mudo ? "Ativar microfone" : "Silenciar microfone"}
+            {mudo ? (
+              <MicOff size={17} aria-hidden />
+            ) : (
+              <Mic size={17} aria-hidden />
+            )}
+            {mudo ? "Ativar som" : "Silenciar"}
           </button>
           <a
             href={`tel:${visita.telefone.replace(/[^\d+]/g, "")}`}
-            className="flex-1 rounded-xl border border-white/20 px-4 py-3.5 text-center text-sm font-semibold text-white/80 transition active:scale-[0.99]"
+            className="flex flex-1 items-center justify-center gap-2 rounded-2xl border border-white/20 px-4 py-3.5 text-sm font-semibold text-white/80 transition active:scale-[0.99]"
           >
+            <Phone size={17} aria-hidden />
             Ligar
           </a>
         </div>
@@ -215,7 +239,7 @@ export function ChamadaEmAndamento({
           type="button"
           onClick={aoRecusar}
           disabled={ocupado}
-          className="w-full rounded-xl border border-red-400/50 px-5 py-3.5 text-base font-semibold text-red-300 transition active:scale-[0.99] disabled:opacity-50"
+          className="w-full rounded-2xl border border-red-400/50 px-5 py-3.5 text-base font-semibold text-red-300 transition active:scale-[0.99] disabled:opacity-50"
         >
           Recusar entrada
         </button>
@@ -255,8 +279,8 @@ function BotaoEncerrar({
       onClick={aoTocar}
       className="flex flex-col items-center gap-2"
     >
-      <span className="flex h-20 w-20 rotate-[135deg] items-center justify-center rounded-full bg-red-600 text-3xl text-white shadow-lg transition active:scale-95">
-        ✆
+      <span className="grid h-20 w-20 place-items-center rounded-full bg-red-600 text-white shadow-flutuante transition active:scale-95">
+        <PhoneOff size={28} strokeWidth={2.4} aria-hidden />
       </span>
       <span className="text-sm font-medium text-white/70">{rotulo}</span>
     </button>
@@ -277,7 +301,7 @@ export function ChamadaSaindo({
       role="dialog"
       aria-modal="true"
       aria-label={`Chamando ${setor}`}
-      className="fixed inset-0 z-50 flex flex-col items-center bg-[#0b1726] px-6 pb-12 pt-12"
+      className={fundoChamada}
     >
       <div className="flex flex-1 flex-col items-center justify-center gap-5">
         <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.2em] text-white/55">
@@ -332,7 +356,7 @@ export function ConversaVisitante({
       role="dialog"
       aria-modal="true"
       aria-label={`Em conversa com ${setor}`}
-      className="fixed inset-0 z-50 flex flex-col items-center bg-[#0b1726] px-6 pb-12 pt-12"
+      className={fundoChamada}
     >
       <div className="flex flex-1 flex-col items-center justify-center gap-5">
         <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-400">
@@ -363,8 +387,13 @@ export function ConversaVisitante({
           <button
             type="button"
             onClick={aoAlternarMudo}
-            className="rounded-xl border border-white/20 px-6 py-3 text-sm font-semibold text-white/80 transition active:scale-[0.99]"
+            className="flex items-center gap-2 rounded-2xl border border-white/20 px-6 py-3 text-sm font-semibold text-white/80 transition active:scale-[0.99]"
           >
+            {mudo ? (
+              <MicOff size={17} aria-hidden />
+            ) : (
+              <Mic size={17} aria-hidden />
+            )}
             {mudo ? "Ativar microfone" : "Silenciar microfone"}
           </button>
         )}

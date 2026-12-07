@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CheckCheck, ChevronRight, CircleAlert, CircleX } from "lucide-react";
 import { Cabecalho } from "@/components/Cabecalho";
+import { IconeSetor } from "@/components/IconeSetor";
+import { Aviso, AreaTexto, Botao, Campo, Desfecho } from "@/components/ui";
 import { SETORES, type Setor } from "@/lib/setores";
 import { cancelarVisita, criarVisita, statusDaVisita } from "@/lib/portaria";
 import {
@@ -31,12 +34,6 @@ type Etapa =
 
 /** Tempo até avisar o visitante de que ninguém atendeu. */
 const SEGUNDOS_ATE_DESISTIR = 60;
-
-const botaoPrimario =
-  "w-full rounded-xl bg-brand px-5 py-4 text-base font-semibold text-white shadow-sm transition active:scale-[0.99] disabled:opacity-40";
-
-const campo =
-  "w-full rounded-xl border border-black/15 bg-white px-4 py-3.5 text-base outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20";
 
 export default function Visitante() {
   const [etapa, setEtapa] = useState<Etapa>("setor");
@@ -285,19 +282,24 @@ export default function Visitante() {
                     setSetor(item);
                     setEtapa("dados");
                   }}
-                  className="flex w-full items-center justify-between gap-4 rounded-2xl border border-black/10 bg-white px-5 py-4 text-left shadow-sm transition active:scale-[0.99]"
+                  className="group flex w-full items-center gap-4 rounded-3xl bg-superficie p-4 text-left shadow-cartao ring-1 ring-inset ring-black/[0.06] transition duration-150 active:scale-[0.985]"
                 >
-                  <span>
-                    <span className="block text-base font-semibold">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-claro text-brand">
+                    <IconeSetor icone={item.icone} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-bold tracking-tight">
                       {item.nome}
                     </span>
-                    <span className="mt-0.5 block text-sm text-foreground/60">
+                    <span className="mt-0.5 block text-sm leading-snug text-suave">
                       {item.descricao}
                     </span>
                   </span>
-                  <span aria-hidden className="text-xl text-foreground/30">
-                    →
-                  </span>
+                  <ChevronRight
+                    size={20}
+                    aria-hidden
+                    className="shrink-0 text-foreground/25 transition group-hover:translate-x-0.5"
+                  />
                 </button>
               </li>
             ))}
@@ -313,70 +315,58 @@ export default function Visitante() {
             onVoltar={() => setEtapa("setor")}
           />
           <form className="flex flex-col gap-4" onSubmit={chamar}>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium">Seu nome</span>
-              <input
-                className={campo}
-                value={nome}
-                onChange={(e) => setNome(e.target.value)}
-                autoComplete="name"
-                required
-                minLength={2}
-              />
-            </label>
+            <Campo
+              rotulo="Seu nome"
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              autoComplete="name"
+              required
+              minLength={2}
+            />
 
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium">
-                Empresa{" "}
-                <span className="font-normal text-foreground/50">
-                  (se houver)
-                </span>
-              </span>
-              <input
-                className={campo}
-                value={empresa}
-                onChange={(e) => setEmpresa(e.target.value)}
-                autoComplete="organization"
-              />
-            </label>
+            <Campo
+              rotulo={
+                <>
+                  Empresa{" "}
+                  <span className="font-normal text-suave">(se houver)</span>
+                </>
+              }
+              value={empresa}
+              onChange={(e) => setEmpresa(e.target.value)}
+              autoComplete="organization"
+            />
 
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium">Telefone</span>
-              <input
-                className={campo}
-                value={telefone}
-                onChange={(e) => setTelefone(e.target.value)}
-                inputMode="tel"
-                autoComplete="tel"
-                placeholder="(00) 00000-0000"
-                required
-                minLength={8}
-              />
-            </label>
+            <Campo
+              rotulo="Telefone"
+              value={telefone}
+              onChange={(e) => setTelefone(e.target.value)}
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="(00) 00000-0000"
+              required
+              minLength={8}
+            />
 
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium">Motivo da visita</span>
-              <textarea
-                className={`${campo} min-h-24 resize-none`}
-                value={motivo}
-                onChange={(e) => setMotivo(e.target.value)}
-                placeholder="Ex.: entrega de 20 sacos de cimento, nota 4512"
-                required
-                minLength={3}
-              />
-            </label>
+            <AreaTexto
+              rotulo="Motivo da visita"
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              placeholder="Ex.: entrega de 20 sacos de cimento, nota 4512"
+              required
+              minLength={3}
+            />
 
             {erro && (
-              <p role="alert" className="text-sm font-medium text-red-700">
+              <Aviso tom="erro" role="alert">
                 {erro}
-              </p>
+              </Aviso>
             )}
 
-            <button type="submit" className={botaoPrimario} disabled={enviando}>
+            <Botao type="submit" disabled={enviando} className="mt-1">
               {enviando ? "Chamando…" : `Chamar ${setor.nome}`}
-            </button>
+            </Botao>
 
-            <p className="text-center text-xs text-foreground/50">
+            <p className="px-2 text-center text-xs leading-relaxed text-suave">
               O celular vai pedir o microfone: é para você conversar por voz
               com quem atender.
             </p>
@@ -411,91 +401,75 @@ export default function Visitante() {
         ))}
 
       {etapa === "autorizado" && setor && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
-          <span className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-600 text-4xl font-bold text-white">
-            ✓
-          </span>
-          <div aria-live="polite">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Entrada autorizada
-            </h1>
-            <p className="mt-2 text-base text-foreground/70">
-              Dirija-se ao {setor.nome.toLowerCase()} e use o colete e o
-              capacete exigidos na obra.
-            </p>
-          </div>
-          <p className="rounded-xl border border-black/10 bg-white px-4 py-3 text-sm text-foreground/65">
-            Para sair, procure quem te liberou: a saída também precisa ser
-            autorizada.
+        <Desfecho
+          tom="ok"
+          icone={<CheckCheck size={38} strokeWidth={2.4} aria-hidden />}
+          titulo="Entrada autorizada"
+          acoes={
+            <>
+              <Aviso tom="info">
+                Para sair, procure quem te liberou: a saída também precisa ser
+                autorizada.
+              </Aviso>
+              <Botao onClick={recomeçar}>Nova visita</Botao>
+            </>
+          }
+        >
+          <p className="text-[0.975rem] leading-relaxed text-suave text-balance">
+            Dirija-se ao {setor.nome.toLowerCase()} e use o colete e o capacete
+            exigidos na obra.
           </p>
-          <button type="button" onClick={recomeçar} className={botaoPrimario}>
-            Nova visita
-          </button>
-        </div>
+        </Desfecho>
       )}
 
       {etapa === "recusado" && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
-          <span className="flex h-20 w-20 items-center justify-center rounded-full bg-red-600 text-4xl font-bold text-white">
-            ✕
-          </span>
-          <div aria-live="polite">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Entrada não autorizada
-            </h1>
-            <p className="mt-2 text-base text-foreground/70">
-              Quem você chamou não liberou a entrada agora.
-            </p>
-          </div>
-          <button type="button" onClick={recomeçar} className={botaoPrimario}>
-            Chamar outro setor
-          </button>
-        </div>
+        <Desfecho
+          tom="erro"
+          icone={<CircleX size={38} strokeWidth={2.4} aria-hidden />}
+          titulo="Entrada não autorizada"
+          acoes={<Botao onClick={recomeçar}>Chamar outro setor</Botao>}
+        >
+          <p className="text-[0.975rem] leading-relaxed text-suave text-balance">
+            Quem você chamou não liberou a entrada agora.
+          </p>
+        </Desfecho>
       )}
 
       {etapa === "sem-resposta" && setor && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
-          <span className="flex h-20 w-20 items-center justify-center rounded-full bg-amber-500 text-4xl font-bold text-white">
-            !
-          </span>
-          <div aria-live="polite">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Ninguém atendeu
-            </h1>
-            <p className="mt-2 text-base text-foreground/70">
-              {setor.nome} não respondeu em um minuto. A chamada continua
-              registrada.
-            </p>
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setInicioChamada(Date.now());
-                setEtapa("chamando");
-              }}
-              className={botaoPrimario}
-            >
-              Continuar esperando
-            </button>
-            <button
-              type="button"
-              onClick={recomeçar}
-              className="w-full rounded-xl border border-black/15 bg-white px-5 py-4 text-base font-semibold text-foreground/70"
-            >
-              Chamar outro setor
-            </button>
-          </div>
-          <p className="text-sm text-foreground/55">
-            Em último caso, use o telefone fixado no portão.
+        <Desfecho
+          tom="alerta"
+          icone={<CircleAlert size={38} strokeWidth={2.4} aria-hidden />}
+          titulo="Ninguém atendeu"
+          acoes={
+            <>
+              <Botao
+                onClick={() => {
+                  setInicioChamada(Date.now());
+                  setEtapa("chamando");
+                }}
+              >
+                Continuar esperando
+              </Botao>
+              <Botao variante="claro" onClick={recomeçar}>
+                Chamar outro setor
+              </Botao>
+              <p className="pt-1 text-xs leading-relaxed text-suave">
+                Em último caso, use o telefone fixado no portão.
+              </p>
+            </>
+          }
+        >
+          <p className="text-[0.975rem] leading-relaxed text-suave text-balance">
+            {setor.nome} não respondeu em um minuto. A chamada continua
+            registrada.
           </p>
-        </div>
+        </Desfecho>
       )}
 
       {etapa !== "setor" && etapa !== "dados" && (
         <Link
           href="/"
-          className="mt-auto text-center text-sm font-medium text-foreground/50 underline decoration-dotted"
+          className="mt-auto text-center text-sm font-medium text-suave underline decoration-dotted underline-offset-4"
         >
           Voltar ao início
         </Link>

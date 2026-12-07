@@ -20,9 +20,35 @@ expor dados privados publicamente e apagar coisas de forma irreversível.
 
 - Next.js 16.5 (App Router) + React 19.3 + TypeScript
 - Tailwind CSS 4
+- `lucide-react` para os ícones
 - ESLint (`eslint-config-next`)
 - Node.js 20.9 ou superior
 - Código em `src/`, import alias `@/*`
+
+## Visual
+
+- **Use as peças de `src/components/ui.tsx`** (`Botao`, `Cartao`, `Campo`,
+  `AreaTexto`, `Aviso`, `Desfecho`, `TituloSecao`, `Vazio`, `Avatar`,
+  `Etiqueta`) em vez de escrever listas de classes na página. Elas existem
+  justamente porque cada tela tinha a sua versão e as telas foram ficando
+  diferentes entre si. Mexeu lá, mudou no site inteiro.
+- Cores e sombras vêm dos tokens de `src/app/globals.css`: `brand`,
+  `brand-dark`, `brand-claro`, `superficie`, `suave`, `noite`, e as sombras
+  `shadow-cartao`, `shadow-botao`, `shadow-flutuante`. Não escreva cor
+  literal (`bg-[#0b1726]`) numa página.
+- **Nunca sobreponha classes da mesma propriedade CSS** (`bg-superficie` do
+  `Cartao` com um `bg-noite` por fora, por exemplo): no Tailwind quem ganha
+  é a ordem da folha de estilo, não a ordem no `className`, e o resultado é
+  imprevisível. Para um cartão de outra cor, escreva as classes inteiras ou
+  use `estiloCartao` como base sem a parte conflitante.
+- Alvo de toque com no mínimo 48px de altura: quem usa está de luva, no sol,
+  com o celular numa mão só.
+- Ícone dos setores: `src/components/IconeSetor.tsx`, a partir do campo
+  `icone` de cada setor em `src/lib/setores.ts`.
+- A marca é a cancela levantada de `src/components/Marca.tsx`, em SVG. Os
+  ícones do app em `public/` saem do mesmo desenho — para regerar depois de
+  mudar a marca, rode o script `gera-icones.js` (está no scratchpad da
+  sessão; ele desenha o SVG numa página e tira print nos quatro tamanhos).
 
 ## Comandos
 

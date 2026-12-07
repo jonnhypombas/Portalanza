@@ -2,11 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { CheckCheck, ScanFace } from "lucide-react";
 import { Cabecalho } from "@/components/Cabecalho";
 import { SeloDemonstracao } from "@/components/SeloDemonstracao";
-
-const botaoPrimario =
-  "w-full rounded-xl bg-brand px-5 py-4 text-base font-semibold text-white shadow-sm transition active:scale-[0.99] disabled:opacity-40";
+import { Botao, Desfecho } from "@/components/ui";
 
 export default function Funcionario() {
   const [matricula, setMatricula] = useState("");
@@ -14,24 +13,24 @@ export default function Funcionario() {
 
   if (liberado) {
     return (
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-6 px-5 py-8 text-center">
-        <span className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-600 text-4xl font-bold text-white">
-          ✓
-        </span>
-        <div aria-live="polite">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Entrada liberada
-          </h1>
-          <p className="mt-2 text-base text-foreground/70">
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 py-8">
+        <Desfecho
+          tom="ok"
+          icone={<CheckCheck size={38} strokeWidth={2.4} aria-hidden />}
+          titulo="Entrada liberada"
+          acoes={
+            <Link
+              href="/"
+              className="text-center text-sm font-medium text-suave underline decoration-dotted underline-offset-4"
+            >
+              Voltar ao início
+            </Link>
+          }
+        >
+          <p className="text-[0.975rem] leading-relaxed text-suave text-balance">
             Matrícula {matricula} registrada. O portão está abrindo.
           </p>
-        </div>
-        <Link
-          href="/"
-          className="text-sm font-medium text-foreground/60 underline decoration-dotted"
-        >
-          Voltar ao início
-        </Link>
+        </Desfecho>
       </main>
     );
   }
@@ -44,13 +43,34 @@ export default function Funcionario() {
         voltarPara="/"
       />
 
-      <div className="flex aspect-square flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-black/15 bg-white px-6 text-center">
-        <span className="text-sm font-semibold uppercase tracking-widest text-foreground/40">
-          Reconhecimento facial
-        </span>
-        <p className="text-sm text-foreground/60">
-          Depende do equipamento instalado no portão. Ainda não está ligado.
-        </p>
+      <div className="relative flex aspect-square flex-col items-center justify-center gap-4 overflow-hidden rounded-[2rem] bg-superficie px-8 text-center shadow-cartao ring-1 ring-inset ring-black/[0.06]">
+        {/* cantos de mira, como o visor de uma câmera */}
+        {[
+          "left-6 top-6 rounded-tl-2xl border-l-[3px] border-t-[3px]",
+          "right-6 top-6 rounded-tr-2xl border-r-[3px] border-t-[3px]",
+          "bottom-6 left-6 rounded-bl-2xl border-b-[3px] border-l-[3px]",
+          "bottom-6 right-6 rounded-br-2xl border-b-[3px] border-r-[3px]",
+        ].map((canto) => (
+          <span
+            key={canto}
+            aria-hidden
+            className={`pointer-events-none absolute h-10 w-10 border-brand/20 ${canto}`}
+          />
+        ))}
+        <ScanFace
+          size={56}
+          strokeWidth={1.6}
+          aria-hidden
+          className="text-brand/35"
+        />
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-suave">
+            Reconhecimento facial
+          </p>
+          <p className="mt-2 text-sm leading-relaxed text-suave">
+            Depende do equipamento instalado no portão. Ainda não está ligado.
+          </p>
+        </div>
       </div>
 
       <form
@@ -61,7 +81,7 @@ export default function Funcionario() {
         }}
       >
         <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">
+          <span className="px-1 text-sm font-semibold text-foreground/80">
             Não reconheceu? Digite sua matrícula
           </span>
           <input
@@ -74,21 +94,17 @@ export default function Funcionario() {
             placeholder="00000"
             required
             minLength={4}
-            className="w-full rounded-xl border border-black/15 bg-white px-4 py-3.5 text-center text-2xl font-semibold tracking-[0.3em] outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
+            className="w-full rounded-2xl bg-superficie px-4 py-4 text-center text-2xl font-bold tracking-[0.3em] text-foreground ring-1 ring-inset ring-black/[0.18] outline-none transition placeholder:text-suave/40 focus:ring-2 focus:ring-brand"
           />
         </label>
-        <button
-          type="submit"
-          className={botaoPrimario}
-          disabled={matricula.length < 4}
-        >
+        <Botao type="submit" disabled={matricula.length < 4}>
           Liberar entrada
-        </button>
+        </Botao>
       </form>
 
       <SeloDemonstracao texto="qualquer matrícula com 4 dígitos ou mais libera. Nada é conferido ainda." />
 
-      <p className="text-sm text-foreground/60">
+      <p className="px-1 text-sm leading-relaxed text-suave">
         A matrícula digitada é a alternativa para quando o rosto não é
         reconhecido — chuva, poeira, capacete, máscara ou câmera com defeito.
         Sem ela, uma falha do equipamento deixa o funcionário parado no portão.

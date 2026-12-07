@@ -10,7 +10,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { Check, Mic, Volume2, Wifi, X } from "lucide-react";
 import { Cabecalho } from "@/components/Cabecalho";
+import { Botao, estiloCartao } from "@/components/ui";
 import {
   capturarMicrofone,
   temTurn,
@@ -20,28 +22,27 @@ import {
 
 type Resposta = "sim" | "nao" | null;
 
-const botao =
-  "w-full rounded-xl bg-brand px-5 py-4 text-base font-semibold text-white shadow-sm transition active:scale-[0.99] disabled:opacity-40";
-const botaoClaro =
-  "w-full rounded-xl border border-black/15 bg-white px-5 py-4 text-base font-semibold text-foreground/70 transition active:scale-[0.99]";
-const cartao = "rounded-2xl border border-black/10 bg-white p-5 shadow-sm";
-
 function Passo({
   numero,
   titulo,
+  icone,
   children,
 }: {
   numero: number;
   titulo: string;
+  icone: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <section className={cartao}>
-      <h2 className="flex items-center gap-3 text-lg font-semibold">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand text-sm text-white">
-          {numero}
+    <section className={estiloCartao}>
+      <h2 className="flex items-center gap-3.5">
+        <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-claro text-brand">
+          {icone}
+          <span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-brand text-[0.65rem] font-bold text-white ring-2 ring-superficie">
+            {numero}
+          </span>
         </span>
-        {titulo}
+        <span className="text-lg font-bold tracking-tight">{titulo}</span>
       </h2>
       <div className="mt-4 flex flex-col gap-3">{children}</div>
     </section>
@@ -50,14 +51,18 @@ function Passo({
 
 function Veredito({ ok, texto }: { ok: boolean; texto: string }) {
   return (
-    <p
-      className={`rounded-xl px-4 py-3 text-sm font-medium ${
-        ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"
+    <div
+      className={`flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm font-medium leading-relaxed ring-1 ring-inset ${
+        ok
+          ? "bg-emerald-50 text-emerald-900 ring-emerald-600/20"
+          : "bg-red-50 text-red-800 ring-red-600/20"
       }`}
     >
-      {ok ? "✓ " : "✕ "}
+      <span className="mt-0.5 shrink-0" aria-hidden>
+        {ok ? <Check size={16} strokeWidth={3} /> : <X size={16} strokeWidth={3} />}
+      </span>
       {texto}
-    </p>
+    </div>
   );
 }
 
@@ -181,37 +186,29 @@ export default function TesteDeVoz() {
   const completo = ouviu !== null && micEstado !== "parado" && rede !== null;
 
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-5 px-5 py-8">
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-5 pb-12 pt-8">
       <Cabecalho
         titulo="Teste da voz"
         subtitulo="Três testes rápidos para descobrir por que a chamada não sai. Faça em cada celular."
         voltarPara="/"
       />
 
-      <Passo numero={1} titulo="O som do celular">
-        <p className="text-sm text-foreground/65">
+      <Passo numero={1} titulo="O som do celular" icone={<Volume2 size={21} strokeWidth={2.1} aria-hidden />}>
+        <p className="text-sm leading-relaxed text-suave">
           Deixe o volume no máximo e tire do silencioso. No iPhone, confira a
           chavinha na lateral.
         </p>
-        <button type="button" onClick={tocarApito} className={botao}>
+        <Botao onClick={tocarApito}>
           {tocou ? "Tocar de novo" : "Tocar um apito"}
-        </button>
+        </Botao>
         {tocou && ouviu === null && (
           <div className="flex gap-3">
-            <button
-              type="button"
-              onClick={() => setOuviu("sim")}
-              className={botaoClaro}
-            >
+            <Botao variante="claro" onClick={() => setOuviu("sim")}>
               Ouvi
-            </button>
-            <button
-              type="button"
-              onClick={() => setOuviu("nao")}
-              className={botaoClaro}
-            >
+            </Botao>
+            <Botao variante="claro" onClick={() => setOuviu("nao")}>
               Não ouvi
-            </button>
+            </Botao>
           </div>
         )}
         {ouviu === "sim" && <Veredito ok texto="O alto-falante funciona." />}
@@ -223,30 +220,28 @@ export default function TesteDeVoz() {
         )}
       </Passo>
 
-      <Passo numero={2} titulo="O microfone">
-        <p className="text-sm text-foreground/65">
+      <Passo numero={2} titulo="O microfone" icone={<Mic size={21} strokeWidth={2.1} aria-hidden />}>
+        <p className="text-sm leading-relaxed text-suave">
           Toque no botão, autorize o microfone e fale alto. A barra precisa se
           mexer.
         </p>
-        <button
-          type="button"
+        <Botao
           onClick={() => void testarMicrofone()}
-          className={botao}
           disabled={micEstado === "ligado"}
         >
           {micEstado === "ligado" ? "Ouvindo você…" : "Testar o microfone"}
-        </button>
+        </Botao>
 
         {micEstado === "ligado" && (
           <>
             <div
-              className="h-5 w-full overflow-hidden rounded-full bg-black/10"
+              className="h-5 w-full overflow-hidden rounded-full bg-black/[0.08] ring-1 ring-inset ring-black/[0.06]"
               role="meter"
               aria-label="Volume da sua voz"
               aria-valuenow={nivel}
             >
               <div
-                className="h-full rounded-full bg-emerald-500 transition-[width] duration-75"
+                className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-emerald-600 transition-[width] duration-75"
                 style={{ width: `${nivel}%` }}
               />
             </div>
@@ -268,19 +263,14 @@ export default function TesteDeVoz() {
         )}
       </Passo>
 
-      <Passo numero={3} titulo="A rede">
-        <p className="text-sm text-foreground/65">
+      <Passo numero={3} titulo="A rede" icone={<Wifi size={21} strokeWidth={2.1} aria-hidden />}>
+        <p className="text-sm leading-relaxed text-suave">
           Verifica se este celular consegue abrir caminho para o outro. Demora
           uns 8 segundos.
         </p>
-        <button
-          type="button"
-          onClick={() => void testarAInternet()}
-          className={botao}
-          disabled={testandoRede}
-        >
+        <Botao onClick={() => void testarAInternet()} disabled={testandoRede}>
           {testandoRede ? "Testando…" : "Testar a rede"}
-        </button>
+        </Botao>
 
         {rede && (
           <>
@@ -305,21 +295,21 @@ export default function TesteDeVoz() {
         )}
       </Passo>
 
-      <section className={cartao}>
-        <h2 className="text-lg font-semibold">Resultado</h2>
-        <p className="mt-2 text-sm text-foreground/65">
+      <section className="rounded-3xl bg-noite p-5 text-white shadow-cartao ring-1 ring-inset ring-white/10">
+        <h2 className="text-lg font-bold tracking-tight">Resultado</h2>
+        <p className="mt-2 text-sm leading-relaxed text-white/60">
           {completo
             ? "Mande este código para quem cuida do sistema."
             : "Faça os três testes acima para completar o código."}
         </p>
-        <p className="mt-3 select-all rounded-xl bg-black/5 px-4 py-3 text-center font-mono text-sm tracking-tight">
+        <p className="mt-3.5 select-all rounded-2xl bg-white/10 px-4 py-3.5 text-center font-mono text-sm tracking-tight">
           {codigo}
         </p>
       </section>
 
       <Link
         href="/"
-        className="mt-auto text-center text-sm font-medium text-foreground/50 underline decoration-dotted"
+        className="mt-auto text-center text-sm font-medium text-suave underline decoration-dotted underline-offset-4"
       >
         Voltar ao início
       </Link>

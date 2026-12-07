@@ -1,27 +1,78 @@
 @import "tailwindcss";
 
+/*
+ * Paleta da portaria. Azul profundo de identidade, cinza levemente frio de
+ * fundo e âmbar de sinalização — as cores de um canteiro de obra.
+ *
+ * Sem tema escuro automático de propósito: a tela é usada na portaria, sob
+ * sol forte, onde fundo claro com texto escuro é mais legível. As telas de
+ * chamada são escuras por escolha, para parecerem um telefone tocando.
+ */
 :root {
-  --background: #f5f6f8;
-  --foreground: #10151c;
-  --brand: #0b4f9c;
-  --brand-dark: #08386f;
+  --background: #eef0f4;
+  --superficie: #ffffff;
+  --foreground: #0e141c;
+  --suave: #5b6675;
+
+  --brand: #0d4ea6;
+  --brand-dark: #0a3a7d;
+  --brand-claro: #e9f0fb;
+
+  --noite: #0b1726;
+  --noite-alta: #13263c;
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-superficie: var(--superficie);
   --color-foreground: var(--foreground);
+  --color-suave: var(--suave);
   --color-brand: var(--brand);
   --color-brand-dark: var(--brand-dark);
+  --color-brand-claro: var(--brand-claro);
+  --color-noite: var(--noite);
+  --color-noite-alta: var(--noite-alta);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  /* Sombras em duas camadas: uma rente, que recorta do fundo, e uma difusa,
+     que dá o peso. Sombra única fica chapada. */
+  --shadow-cartao:
+    0 1px 2px rgb(14 20 28 / 0.05), 0 6px 20px -8px rgb(14 20 28 / 0.12);
+  --shadow-botao:
+    0 1px 2px rgb(13 78 166 / 0.25), 0 8px 18px -8px rgb(13 78 166 / 0.45);
+  --shadow-flutuante: 0 18px 50px -18px rgb(14 20 28 / 0.45);
 }
 
-/*
- * Sem tema escuro automático de propósito: a tela é usada na portaria,
- * sob sol forte, onde fundo claro com texto escuro é mais legível.
- */
 body {
-  background: var(--background);
+  /* O leve clarão azulado no topo tira o ar de página em branco. */
+  background:
+    radial-gradient(
+      70rem 40rem at 50% -14rem,
+      rgb(13 78 166 / 0.14),
+      transparent 70%
+    ),
+    var(--background);
+  background-attachment: fixed;
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Evita o zoom automático do iPhone ao focar um campo: ele acontece sempre
+   que a fonte do campo é menor que 16px. */
+input,
+textarea,
+select {
+  font-size: max(16px, 1rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

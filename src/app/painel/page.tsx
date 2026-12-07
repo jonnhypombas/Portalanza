@@ -2,6 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BellRing, DoorOpen, LogOut, Users } from "lucide-react";
+import { Marca } from "@/components/Marca";
+import {
+  Avatar,
+  Botao,
+  Etiqueta,
+  TituloSecao,
+  Vazio,
+} from "@/components/ui";
 import { buscarSetor } from "@/lib/setores";
 import {
   ChamadaEmAndamento,
@@ -31,9 +40,6 @@ import {
   type Funcionario,
   type Visita,
 } from "@/lib/portaria";
-
-const botaoNeutro =
-  "w-full rounded-xl border border-black/15 bg-white px-4 py-3.5 text-base font-semibold text-foreground/70 transition active:scale-[0.99] disabled:opacity-50";
 
 function nomeSetor(id: string) {
   return buscarSetor(id)?.nome ?? id;
@@ -278,14 +284,15 @@ export default function Painel() {
 
   if (carregando || !funcionario) {
     return (
-      <main className="flex flex-1 items-center justify-center px-5">
-        <p className="text-base text-foreground/60">Carregando…</p>
+      <main className="flex flex-1 flex-col items-center justify-center gap-5 px-5">
+        <Marca tamanho={56} className="animate-pulse" />
+        <p className="text-sm font-medium text-suave">Carregando…</p>
       </main>
     );
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-7 px-5 py-8">
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-7 px-5 pb-12 pt-8">
       <audio ref={audioRef} autoPlay playsInline className="hidden" />
 
       {recebendo && (
@@ -319,69 +326,81 @@ export default function Painel() {
         <PortaoLiberado visita={liberada} aoFechar={() => setLiberada(null)} />
       )}
 
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+      <header className="flex items-center gap-3.5">
+        <Marca tamanho={46} />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-xl font-bold tracking-[-0.02em]">
             {funcionario.nome}
           </h1>
-          <p className="text-sm text-foreground/60">
+          <p className="truncate text-sm text-suave">
             {nomeSetor(funcionario.setor_id)}
           </p>
         </div>
         <button
           type="button"
+          aria-label="Sair da conta"
           onClick={async () => {
             desligar(true);
             await sair();
             router.replace("/entrar");
           }}
-          className="rounded-lg px-2 py-1 text-sm font-medium text-foreground/55 underline decoration-dotted"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-suave transition hover:bg-black/[0.05] hover:text-foreground"
         >
-          Sair
+          <LogOut size={20} aria-hidden />
         </button>
       </header>
 
-      <section className="rounded-2xl border border-black/10 bg-white px-5 py-5 shadow-sm">
-        <p className="text-sm font-medium text-foreground/60">
-          Pessoas dentro da obra agora
-        </p>
-        <p className="mt-1 text-5xl font-semibold tabular-nums">
-          {dentro.length}
-        </p>
-        <p className="mt-2 text-sm text-foreground/55">
-          Só saem da conta quando alguém liberar a saída.
-        </p>
-      </section>
+      <div className="flex items-center gap-5 rounded-3xl bg-gradient-to-br from-brand to-brand-dark p-5 text-white shadow-botao">
+        <span className="grid h-16 w-16 shrink-0 place-items-center rounded-3xl bg-white/15">
+          <Users size={28} strokeWidth={2.2} aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <p className="text-5xl font-bold leading-none tabular-nums">
+            {dentro.length}
+          </p>
+          <p className="mt-1.5 text-sm font-semibold leading-snug text-white/85">
+            {dentro.length === 1 ? "pessoa dentro" : "pessoas dentro"} da obra
+            agora
+          </p>
+        </div>
+      </div>
 
       {chamandoVoce.length > 1 && (
-        <p className="rounded-xl border border-brand bg-brand/5 px-4 py-3 text-sm font-medium text-brand">
+        <p className="flex items-center gap-2.5 rounded-2xl bg-brand-claro px-4 py-3.5 text-sm font-semibold text-brand-dark ring-1 ring-inset ring-brand/15">
+          <BellRing size={18} aria-hidden className="shrink-0" />
           Mais {chamandoVoce.length - 1} pessoa
           {chamandoVoce.length > 2 ? "s" : ""} esperando na portaria.
         </p>
       )}
 
       {chamandoVoce.length === 0 && (
-        <p className="rounded-2xl border border-dashed border-black/15 px-5 py-6 text-center text-base text-foreground/55">
-          Nenhuma chamada para você no momento. Deixe esta tela aberta para
-          receber.
-        </p>
+        <Vazio>
+          Nenhuma chamada para você no momento.
+          <br />
+          Deixe esta tela aberta para receber.
+        </Vazio>
       )}
 
       {outrasChamadas.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold uppercase tracking-widest text-foreground/45">
-            Chamando outros setores ({outrasChamadas.length})
-          </h2>
+          <TituloSecao contagem={outrasChamadas.length}>
+            Chamando outros setores
+          </TituloSecao>
           <ul className="flex flex-col gap-2">
             {outrasChamadas.map((visita) => (
               <li
                 key={visita.id}
-                className="rounded-xl border border-black/10 bg-white px-4 py-3 text-sm"
+                className="flex items-center gap-3 rounded-2xl bg-superficie px-4 py-3 text-sm shadow-cartao ring-1 ring-inset ring-black/[0.06]"
               >
-                <span className="font-medium">{visita.nome}</span>
-                <span className="text-foreground/55">
-                  {" "}
-                  · {nomeSetor(visita.setor_id)} · {horaCurta(visita.criada_em)}
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand/60" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />
+                </span>
+                <span className="min-w-0 flex-1 truncate font-semibold">
+                  {visita.nome}
+                </span>
+                <span className="shrink-0 text-xs text-suave">
+                  {nomeSetor(visita.setor_id)} · {horaCurta(visita.criada_em)}
                 </span>
               </li>
             ))}
@@ -390,40 +409,41 @@ export default function Painel() {
       )}
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-widest text-foreground/45">
-          Dentro da obra ({dentro.length})
-        </h2>
+        <TituloSecao contagem={dentro.length}>Dentro da obra</TituloSecao>
         {dentro.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-black/15 px-4 py-5 text-center text-sm text-foreground/50">
-            Ninguém dentro da obra agora.
-          </p>
+          <Vazio>Ninguém dentro da obra agora.</Vazio>
         ) : (
           <ul className="flex flex-col gap-3">
             {dentro.map((visita) => (
               <li
                 key={visita.id}
-                className="flex flex-col gap-3 rounded-2xl border border-black/10 bg-white p-4 shadow-sm"
+                className="flex flex-col gap-4 rounded-3xl bg-superficie p-5 shadow-cartao ring-1 ring-inset ring-black/[0.06]"
               >
-                <div>
-                  <p className="text-base font-semibold">{visita.nome}</p>
-                  <p className="text-sm text-foreground/60">
-                    {visita.empresa ?? "Sem empresa"} ·{" "}
-                    {nomeSetor(visita.setor_id)}
-                  </p>
-                  <p className="mt-1 text-sm text-foreground/55">
-                    Entrou às {horaCurta(visita.autorizada_em)}
-                    {visita.autorizada_por === funcionario.id &&
-                      " · liberado por você"}
-                  </p>
+                <div className="flex items-start gap-3.5">
+                  <Avatar nome={visita.nome} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-bold tracking-tight">
+                      {visita.nome}
+                    </p>
+                    <p className="truncate text-sm text-suave">
+                      {visita.empresa ?? "Sem empresa"} ·{" "}
+                      {nomeSetor(visita.setor_id)}
+                    </p>
+                    <p className="mt-1 text-xs text-suave">
+                      Entrou às {horaCurta(visita.autorizada_em)}
+                      {visita.autorizada_por === funcionario.id &&
+                        " · liberado por você"}
+                    </p>
+                  </div>
                 </div>
-                <button
-                  type="button"
+                <Botao
+                  variante="claro"
                   disabled={ocupado === visita.id}
                   onClick={() => void decidir(visita, liberarSaida)}
-                  className={botaoNeutro}
                 >
+                  <DoorOpen size={18} aria-hidden />
                   Liberar saída
-                </button>
+                </Botao>
               </li>
             ))}
           </ul>
@@ -431,44 +451,42 @@ export default function Painel() {
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-widest text-foreground/45">
-          Liberados por você ({liberadosPorVoce.length})
-        </h2>
+        <TituloSecao contagem={liberadosPorVoce.length}>
+          Liberados por você
+        </TituloSecao>
         {liberadosPorVoce.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-black/15 px-4 py-5 text-center text-sm text-foreground/50">
-            Você ainda não liberou ninguém.
-          </p>
+          <Vazio>Você ainda não liberou ninguém.</Vazio>
         ) : (
           <ul className="flex flex-col gap-2">
             {liberadosPorVoce.map((visita) => (
               <li
                 key={visita.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-black/10 bg-white px-4 py-3"
+                className="flex items-center justify-between gap-3 rounded-2xl bg-superficie px-4 py-3 shadow-cartao ring-1 ring-inset ring-black/[0.06]"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium">
+                  <span className="block truncate text-sm font-semibold">
                     {visita.nome}
                   </span>
-                  <span className="block truncate text-xs text-foreground/55">
+                  <span className="block truncate text-xs text-suave">
                     {visita.empresa ?? "Sem empresa"} ·{" "}
                     {horaCurta(visita.autorizada_em)}
                   </span>
                 </span>
-                <span
-                  className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                <Etiqueta
+                  tom={
                     visita.status === "dentro"
-                      ? "bg-emerald-100 text-emerald-800"
+                      ? "ok"
                       : visita.status === "saiu"
-                        ? "bg-black/5 text-foreground/60"
-                        : "bg-red-100 text-red-800"
-                  }`}
+                        ? "neutro"
+                        : "erro"
+                  }
                 >
                   {visita.status === "dentro"
                     ? "dentro"
                     : visita.status === "saiu"
                       ? `saiu ${horaCurta(visita.saida_em)}`
                       : "recusado"}
-                </span>
+                </Etiqueta>
               </li>
             ))}
           </ul>

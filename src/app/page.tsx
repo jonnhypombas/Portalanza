@@ -1,71 +1,87 @@
 import Link from "next/link";
+import { ChevronRight, ScanFace, UserRound } from "lucide-react";
+import { Marca } from "@/components/Marca";
 
 const cartao =
-  "flex items-center justify-between gap-4 rounded-2xl border px-5 py-6 text-left shadow-sm transition active:scale-[0.99]";
+  "group flex items-center gap-4 rounded-3xl p-5 text-left transition duration-150 active:scale-[0.985]";
 
 export default function Home() {
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-10 px-5 py-12">
-      <header className="text-center">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-foreground/50">
-          Portaria da obra
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-9 px-5 pb-10 pt-14">
+      <header className="flex flex-col items-center text-center">
+        <Marca tamanho={72} />
+        <h1 className="mt-5 text-4xl font-bold tracking-[-0.03em]">
           Portalanza
         </h1>
-        <p className="mt-3 text-base text-foreground/70">
+        <p className="mt-1 text-xs font-bold uppercase tracking-[0.22em] text-suave">
+          Portaria da obra
+        </p>
+        <p className="mt-4 text-[0.975rem] leading-relaxed text-suave text-balance">
           Identifique-se para liberar a entrada.
         </p>
       </header>
 
-      <nav className="flex flex-col gap-4" aria-label="Tipo de acesso">
-        <Link
-          href="/funcionario"
-          className={`${cartao} border-black/10 bg-white`}
-        >
-          <span>
-            <span className="block text-lg font-semibold">Sou funcionário</span>
-            <span className="mt-0.5 block text-sm text-foreground/60">
-              Entrada por reconhecimento facial
-            </span>
-          </span>
-          <span aria-hidden className="text-2xl text-foreground/30">
-            →
-          </span>
-        </Link>
-
+      <nav className="flex flex-col gap-3.5" aria-label="Tipo de acesso">
         <Link
           href="/visitante"
-          className={`${cartao} border-brand bg-brand text-white`}
+          className={`${cartao} bg-gradient-to-br from-brand to-brand-dark text-white shadow-botao`}
         >
-          <span>
-            <span className="block text-lg font-semibold">Sou visitante</span>
-            <span className="mt-0.5 block text-sm text-white/75">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/15">
+            <UserRound size={24} strokeWidth={2.2} aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-lg font-bold tracking-tight">
+              Sou visitante
+            </span>
+            <span className="mt-0.5 block text-sm leading-snug text-white/75">
               Chamar quem eu preciso falar
             </span>
           </span>
-          <span aria-hidden className="text-2xl text-white/60">
-            →
+          <ChevronRight
+            size={22}
+            aria-hidden
+            className="shrink-0 text-white/55 transition group-hover:translate-x-0.5"
+          />
+        </Link>
+
+        <Link
+          href="/funcionario"
+          className={`${cartao} bg-superficie shadow-cartao ring-1 ring-inset ring-black/[0.06]`}
+        >
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-claro text-brand">
+            <ScanFace size={24} strokeWidth={2.2} aria-hidden />
           </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-lg font-bold tracking-tight">
+              Sou funcionário
+            </span>
+            <span className="mt-0.5 block text-sm leading-snug text-suave">
+              Entrada por reconhecimento facial
+            </span>
+          </span>
+          <ChevronRight
+            size={22}
+            aria-hidden
+            className="shrink-0 text-foreground/25 transition group-hover:translate-x-0.5"
+          />
         </Link>
       </nav>
 
-      <footer className="mt-auto flex flex-col gap-3 text-center">
-        <p className="text-xs text-foreground/50">
+      <footer className="mt-auto flex flex-col items-center gap-4 pt-6">
+        <p className="max-w-xs text-center text-xs leading-relaxed text-suave">
           Em caso de emergência ou falha, procure o telefone fixado no portão.
         </p>
-        <Link
-          href="/teste-de-voz"
-          className="text-xs font-medium text-foreground/40 underline decoration-dotted"
-        >
-          A voz não funcionou? Teste este celular
-        </Link>
-        <Link
-          href="/entrar"
-          className="text-xs font-medium text-foreground/40 underline decoration-dotted"
-        >
-          Painel do funcionário (uso interno)
-        </Link>
+        <div className="flex items-center gap-3 text-xs font-medium text-suave/80">
+          <Link href="/teste-de-voz" className="underline decoration-dotted underline-offset-4 hover:text-foreground">
+            Testar a voz
+          </Link>
+          <span aria-hidden className="text-suave/40">
+            •
+          </span>
+          <Link href="/entrar" className="underline decoration-dotted underline-offset-4 hover:text-foreground">
+            Painel do funcionário
+          </Link>
+        </div>
       </footer>
     </main>
   );
