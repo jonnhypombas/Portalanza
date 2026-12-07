@@ -14,12 +14,19 @@ import { Check, Mic, TriangleAlert, Volume2, Wifi, X } from "lucide-react";
 import { Cabecalho } from "@/components/Cabecalho";
 import { Botao, estiloCartao } from "@/components/ui";
 import {
-  capturarMicrofone,
+  autorizacaoDoMicrofone,
+  liberarMicrofone,
+  pedirMicrofone,
   temTurn,
   testarRede,
   type Diagnostico,
+  type MotivoMicrofone,
 } from "@/lib/chamada";
-import { apitar } from "@/lib/som";
+import {
+  ComoAutorizar,
+  recadoDoMicrofone,
+} from "@/components/AutorizarMicrofone";
+import { apitar, sessaoDeAudioAtual } from "@/lib/som";
 
 type Resposta = "sim" | "nao" | null;
 
@@ -90,32 +97,40 @@ export default function TesteDeVoz() {
   const [ouviu, setOuviu] = useState<Resposta>(null);
 
   const [recusado, setRecusado] = useState(false);
+  /** Guardado em estado, e não lido na hora, para não divergir do servidor. */
+  const [sessao, setSessao] = useState("-");
 
   async function tocarApito() {
     setTocou(true);
     setRecusado(!(await apitar()));
+    setSessao(sessaoDeAudioAtual());
   }
 
   // --------------------------------------------------------------- microfone
   const [micEstado, setMicEstado] = useState<"parado" | "ligado" | "negado">(
     "parado",
   );
+  const [motivoMic, setMotivoMic] = useState<MotivoMicrofone>("ok");
+  const [autorizacao, setAutorizacao] = useState<
+    "liberado" | "bloqueado" | "vai-perguntar" | "nao-sei"
+  >("nao-sei");
   const [nivel, setNivel] = useState(0);
   const [picoMic, setPicoMic] = useState(0);
-  const microfoneRef = useRef<MediaStream | null>(null);
   const pararMedidorRef = useRef<(() => void) | null>(null);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    void autorizacaoDoMicrofone().then(setAutorizacao);
+    return () => {
       pararMedidorRef.current?.();
-      microfoneRef.current?.getTracks().forEach((f) => f.stop());
-    },
-    [],
-  );
+      liberarMicrofone();
+    };
+  }, []);
 
   async function testarMicrofone() {
-    const microfone = await capturarMicrofone();
-    microfoneRef.current = microfone;
+    const { microfone, motivo } = await pedirMicrofone();
+    setMotivoMic(motivo);
+    setSessao(sessaoDeAudioAtual());
+    void autorizacaoDoMicrofone().then(setAutorizacao);
     if (!microfone) {
       setMicEstado("negado");
       return;
@@ -171,7 +186,7 @@ export default function TesteDeVoz() {
     `SOM:${ouviu === "sim" ? "ok" : ouviu === "nao" ? "FALHOU" : "-"}`,
     `MIC:${
       micEstado === "negado"
-        ? "NEGADO"
+        ? motivoMic.toUpperCase()
         : micEstado === "parado"
           ? "-"
           : picoMic > 12
@@ -182,6 +197,7 @@ export default function TesteDeVoz() {
       ? `REDE:${rede.local}/${rede.publico}/${rede.retransmissor}`
       : "REDE:-",
     `TURN:${temTurn ? "sim" : "nao"}`,
+    `SES:${sessao}`,
   ].join("  ");
 
   const completo = ouviu !== null && micEstado !== "parado" && rede !== null;
@@ -228,8 +244,9 @@ export default function TesteDeVoz() {
 
       <Passo numero={2} titulo="O microfone" icone={<Mic size={21} strokeWidth={2.1} aria-hidden />}>
         <p className="text-sm leading-relaxed text-suave">
-          Toque no botão, autorize o microfone e fale alto. A barra precisa se
-          mexer.
+          {autorizacao === "liberado"
+            ? "O microfone já está autorizado neste aparelho. Toque no botão e fale alto: a barra precisa se mexer."
+            : "Toque no botão, autorize o microfone e fale alto. A barra precisa se mexer."}
         </p>
         <Botao
           onClick={() => void testarMicrofone()}
@@ -262,10 +279,12 @@ export default function TesteDeVoz() {
           </>
         )}
         {micEstado === "negado" && (
-          <Veredito
-            ok={false}
-            texto="O celular não liberou o microfone. Nas configurações do navegador, autorize o microfone para este site."
-          />
+          <>
+            <Veredito ok={false} texto={recadoDoMicrofone(motivoMic)} />
+            {(motivoMic === "negado" || motivoMic === "falhou") && (
+              <ComoAutorizar />
+            )}
+          </>
         )}
       </Passo>
 

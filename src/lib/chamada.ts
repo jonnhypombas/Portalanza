@@ -82,9 +82,72 @@ export function abrirCanal(
   };
 }
 
-/** Pede o microfone. Devolve null quando a pessoa nega ou não há microfone. */
-export async function capturarMicrofone(): Promise<MediaStream | null> {
-  if (typeof navigator === "undefined" || !navigator.mediaDevices) return null;
+/** Por que o microfone não veio, para a tela poder explicar direito. */
+export type MotivoMicrofone =
+  | "ok"
+  /** A pessoa recusou, ou o navegador tem o site bloqueado nas configurações. */
+  | "negado"
+  /** O aparelho não tem microfone, ou o navegador não enxerga nenhum. */
+  | "sem-aparelho"
+  /** Outro aplicativo está com o microfone (uma ligação normal, por exemplo). */
+  | "ocupado"
+  /** Navegador sem suporte, ou página aberta sem https. */
+  | "indisponivel"
+  /** Deu erro e o navegador não disse qual. */
+  | "falhou";
+
+export type ResultadoMicrofone = {
+  microfone: MediaStream | null;
+  motivo: MotivoMicrofone;
+};
+
+/**
+ * O microfone já autorizado, guardado para não pedir de novo.
+ *
+ * Enquanto a página fica aberta, a primeira autorização serve para tudo:
+ * o teste de voz, a chamada, a chamada seguinte. Pedir duas vezes é o que
+ * fazia o celular mostrar a janelinha de autorização repetidamente.
+ */
+let microfoneGuardado: MediaStream | null = null;
+
+function estaVivo(faixas: MediaStream | null): boolean {
+  return Boolean(
+    faixas?.getAudioTracks().some((faixa) => faixa.readyState === "live"),
+  );
+}
+
+function motivoDoErro(erro: unknown): MotivoMicrofone {
+  const nome = (erro as { name?: string } | null)?.name ?? "";
+  if (nome === "NotAllowedError" || nome === "SecurityError") return "negado";
+  if (nome === "NotFoundError" || nome === "OverconstrainedError") {
+    return "sem-aparelho";
+  }
+  if (nome === "NotReadableError" || nome === "AbortError") return "ocupado";
+  return "falhou";
+}
+
+/**
+ * Pede o microfone — ou devolve na hora o que já foi autorizado antes.
+ *
+ * `marcarMicrofoneEmUso(true)` vem **antes** da captura de propósito: o
+ * iPhone decide se libera o microfone pelo tipo de sessão de áudio que a
+ * página declarou, e uma página declarada como "playback" é recusada sem
+ * pergunta nenhuma. Ver o comentário em `som.ts`.
+ */
+export async function pedirMicrofone(): Promise<ResultadoMicrofone> {
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.mediaDevices?.getUserMedia
+  ) {
+    return { microfone: null, motivo: "indisponivel" };
+  }
+
+  if (estaVivo(microfoneGuardado)) {
+    marcarMicrofoneEmUso(true);
+    return { microfone: microfoneGuardado, motivo: "ok" };
+  }
+
+  marcarMicrofoneEmUso(true);
   try {
     const microfone = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -94,11 +157,48 @@ export async function capturarMicrofone(): Promise<MediaStream | null> {
       },
       video: false,
     });
-    marcarMicrofoneEmUso(true);
-    return microfone;
-  } catch {
-    return null;
+    microfoneGuardado = microfone;
+    return { microfone, motivo: "ok" };
+  } catch (erro) {
+    microfoneGuardado = null;
+    marcarMicrofoneEmUso(false);
+    return { microfone: null, motivo: motivoDoErro(erro) };
   }
+}
+
+/** Pede o microfone. Devolve null quando a pessoa nega ou não há microfone. */
+export async function capturarMicrofone(): Promise<MediaStream | null> {
+  return (await pedirMicrofone()).microfone;
+}
+
+/**
+ * O navegador já tem resposta guardada para este site?
+ *
+ * Serve para a tela saber, antes de pedir, se vai aparecer a janelinha de
+ * autorização. Nem todo navegador responde; aí volta "nao-sei".
+ */
+export async function autorizacaoDoMicrofone(): Promise<
+  "liberado" | "bloqueado" | "vai-perguntar" | "nao-sei"
+> {
+  if (estaVivo(microfoneGuardado)) return "liberado";
+  if (typeof navigator === "undefined" || !navigator.permissions) return "nao-sei";
+  try {
+    const estado = await navigator.permissions.query({
+      name: "microphone" as PermissionName,
+    });
+    if (estado.state === "granted") return "liberado";
+    if (estado.state === "denied") return "bloqueado";
+    return "vai-perguntar";
+  } catch {
+    return "nao-sei";
+  }
+}
+
+/** Desliga o microfone e esquece o que estava guardado. */
+export function liberarMicrofone() {
+  microfoneGuardado?.getTracks().forEach((faixa) => faixa.stop());
+  microfoneGuardado = null;
+  marcarMicrofoneEmUso(false);
 }
 
 type OpcoesConexao = {
@@ -230,9 +330,12 @@ export function encerrarConexao(
   conexao: RTCPeerConnection | null,
   microfone: MediaStream | null,
 ) {
+  // Desligar o microfone no fim da chamada é de propósito: ninguém quer a
+  // bolinha de "gravando" acesa depois de desligar. A autorização em si
+  // continua valendo, então a chamada seguinte não pergunta de novo.
   if (microfone) {
     microfone.getTracks().forEach((faixa) => faixa.stop());
-    marcarMicrofoneEmUso(false);
+    liberarMicrofone();
   }
   if (!conexao) return;
   conexao.onicecandidate = null;

@@ -36,11 +36,16 @@ const AMOSTRAGEM = 8000; // qualidade de telefone, e arquivo pequeno
 let microfoneEmUso = false;
 
 /**
- * Avisa este módulo que o microfone está (ou deixou de estar) ligado.
+ * Avisa este módulo que o microfone está (ou vai estar) ligado.
  *
- * É importante: se a página se declarar como "playback" enquanto grava, o
- * iPhone entende que ela só toca som e pode cortar o microfone no meio da
- * conversa. Com o microfone em uso, a sessão certa é "play-and-record".
+ * A ordem aqui é tudo. Uma página declarada como "playback" está dizendo ao
+ * iPhone "eu só toco som, não gravo" — e o iPhone então **nega o microfone
+ * sem nem perguntar nada para a pessoa**. Foi exatamente o que aconteceu em
+ * campo: quem tocava o apito do teste primeiro não conseguia mais testar o
+ * microfone, e a tela mentia dizendo que a pessoa tinha negado.
+ *
+ * Por isso chame `marcarMicrofoneEmUso(true)` **antes** de `getUserMedia`,
+ * nunca depois, e volte para `false` se a captura não vier.
  */
 export function marcarMicrofoneEmUso(ativo: boolean) {
   microfoneEmUso = ativo;
@@ -49,10 +54,25 @@ export function marcarMicrofoneEmUso(ativo: boolean) {
 
 /** Declara ao iPhone que tipo de som esta página faz. */
 export function prepararSessaoDeAudio() {
+  if (typeof navigator === "undefined") return;
   const sessao = (
     navigator as Navigator & { audioSession?: { type: string } }
   ).audioSession;
-  if (sessao) sessao.type = microfoneEmUso ? "play-and-record" : "playback";
+  if (!sessao) return;
+  try {
+    sessao.type = microfoneEmUso ? "play-and-record" : "playback";
+  } catch {
+    // navegador antigo ou valor recusado: o <audio> já resolve sozinho
+  }
+}
+
+/** Como esta página está declarada agora. Só para a tela de diagnóstico. */
+export function sessaoDeAudioAtual(): string {
+  if (typeof navigator === "undefined") return "-";
+  const sessao = (
+    navigator as Navigator & { audioSession?: { type: string } }
+  ).audioSession;
+  return sessao?.type ?? "-";
 }
 
 /**

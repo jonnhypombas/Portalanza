@@ -116,10 +116,31 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   voltou com `SOM:FALHOU`. `src/lib/som.ts` monta um WAV na memória e toca
   por um `<audio>`, que o iPhone trata como mídia e deixa passar. Também
   declara `navigator.audioSession.type` (Safari 17+).
-- Com o microfone ligado a sessão precisa ser `play-and-record`, não
-  `playback`, senão o iPhone pode cortar o microfone no meio da conversa.
-  Quem cuida disso é `marcarMicrofoneEmUso`, chamada por `capturarMicrofone`
-  e por `encerrarConexao`. Não mexa em `audioSession.type` fora de som.ts.
+- **`marcarMicrofoneEmUso(true)` vem ANTES de `getUserMedia`, nunca depois.**
+  Uma página declarada como `playback` está dizendo ao iPhone "eu só toco
+  som, não gravo", e o iPhone então **nega o microfone sem mostrar nenhuma
+  janela de autorização**. Foi assim que o teste de voz quebrou em campo: quem
+  tocava o apito antes não conseguia mais testar o microfone, e a tela ainda
+  acusava a pessoa de ter negado. Quem cuida disso é `pedirMicrofone`; se a
+  captura falhar, ela volta a sessão para `false`. Não mexa em
+  `audioSession.type` fora de som.ts.
+- **Peça o microfone só por `pedirMicrofone`** (`src/lib/chamada.ts`). Ela
+  guarda o fluxo autorizado num módulo e devolve o mesmo enquanto as faixas
+  estiverem vivas, então a página não pergunta duas vezes. Devolve também um
+  `motivo` (`negado`, `sem-aparelho`, `ocupado`, `indisponivel`, `falhou`),
+  porque "não liberou o microfone" não diz à pessoa o que fazer.
+  `autorizacaoDoMicrofone()` consulta a Permissions API e serve para avisar
+  antes de chamar; `liberarMicrofone()` desliga e esquece.
+- Os passos para liberar o microfone mudam em cada celular, então ficam em
+  `src/components/AutorizarMicrofone.tsx`, que descobre o aparelho e mostra
+  só o caminho dele — com os nomes dos botões como aparecem na tela. Lá
+  também fica a dica de instalar na tela de início, que é o único jeito de o
+  iPhone guardar a autorização entre sessões do Safari. Os dois hooks do
+  arquivo se chamam `useAparelho`/`useInstalado`, em inglês, porque o ESLint
+  do React só reconhece hook cujo nome começa com "use".
+- Em `chamar()`, na tela do visitante, **não desestruture `{ motivo }` do
+  microfone**: há um `motivo` de estado que é o motivo da visita, e o local
+  esconde o do formulário — o banco chegou a receber `"ok"` como motivo.
 - O celular só libera áudio para uma página que já recebeu um toque da
   pessoa. O painel chama `prepararSomNaPrimeiraInteracao` ao abrir, e as duas
   telas chamam `desbloquearSom` dentro do clique que inicia ou atende.
@@ -158,7 +179,9 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
 - `/teste-de-voz` é a página de diagnóstico para rodar no celular de quem está
   com problema: alto-falante, microfone (com medidor de nível) e rede (conta
   candidatos ICE `host`/`srflx`/`relay`). No fim dá um código curto no formato
-  `SOM:ok MIC:ok REDE:2/1/0 TURN:nao` para a pessoa repassar.
+  `SOM:ok MIC:ok REDE:2/1/0 TURN:nao SES:play-and-record` para a pessoa
+  repassar. `MIC:` traz o motivo da falha, e `SES:` o tipo da sessão de áudio
+  — foi a falta desse campo que escondeu a causa do bug do microfone.
 - Só toca com o painel aberto. Tocar com o app fechado depende de notificação
   (Web Push), ainda não implementada.
 

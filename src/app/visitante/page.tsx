@@ -17,13 +17,19 @@ import { tocarChamando, type Toque } from "@/lib/toque";
 import { desbloquearSom } from "@/lib/som";
 import {
   abrirCanal,
-  capturarMicrofone,
+  autorizacaoDoMicrofone,
   criarConexao,
   encerrarConexao,
   ligarAudio,
+  pedirMicrofone,
   type Canal,
+  type MotivoMicrofone,
   type Sinal,
 } from "@/lib/chamada";
+import {
+  ComoAutorizar,
+  recadoDoMicrofone,
+} from "@/components/AutorizarMicrofone";
 
 type Etapa =
   | "setor"
@@ -47,6 +53,8 @@ export default function Visitante() {
   const [erro, setErro] = useState("");
   const [atendido, setAtendido] = useState(false);
   const [microfoneLiberado, setMicrofoneLiberado] = useState(true);
+  const [motivoMic, setMotivoMic] = useState<MotivoMicrofone>("ok");
+  const [micBloqueado, setMicBloqueado] = useState(false);
   const [mudo, setMudo] = useState(false);
   const [estadoVoz, setEstadoVoz] = useState<EstadoVoz>("conectando");
   const [precisaToque, setPrecisaToque] = useState(false);
@@ -61,6 +69,14 @@ export default function Visitante() {
   const microfoneRef = useRef<MediaStream | null>(null);
   const candidatosRef = useRef<RTCIceCandidateInit[]>([]);
   const toqueRef = useRef<Toque | null>(null);
+
+  // Se o navegador já tem este site bloqueado, melhor dizer antes de chamar
+  // do que depois, quando alguém já estiver do outro lado esperando a voz.
+  useEffect(() => {
+    void autorizacaoDoMicrofone().then((estado) =>
+      setMicBloqueado(estado === "bloqueado"),
+    );
+  }, []);
 
   // Relógio de meio segundo, para os contadores das telas de chamada.
   useEffect(() => {
@@ -239,8 +255,13 @@ export default function Visitante() {
 
     // Pede o microfone agora, no toque do botão, para a voz já estar
     // pronta quando alguém atender. Negar não impede a chamada.
-    microfoneRef.current = await capturarMicrofone();
-    setMicrofoneLiberado(microfoneRef.current !== null);
+    // Atenção ao nome: `motivo`, nesta função, é o motivo da visita que a
+    // pessoa digitou. Desestruturar `{ motivo }` do microfone aqui esconde o
+    // do formulário e manda o motivo errado para o banco — já aconteceu.
+    const pedido = await pedirMicrofone();
+    microfoneRef.current = pedido.microfone;
+    setMicrofoneLiberado(pedido.microfone !== null);
+    setMotivoMic(pedido.motivo);
 
     const id = await criarVisita({
       nome,
@@ -367,14 +388,28 @@ export default function Visitante() {
               </Aviso>
             )}
 
+            {/* O aviso do microfone vem antes do botão de propósito: depois
+                dele, a pessoa já tocou e o recado chega tarde. */}
+            {micBloqueado || (!microfoneLiberado && motivoMic !== "ok") ? (
+              <div className="flex flex-col gap-3">
+                <Aviso tom="alerta">
+                  {micBloqueado
+                    ? "O microfone está bloqueado para este site, então quem atender não vai te ouvir. Dá para chamar assim mesmo, mas é melhor liberar antes:"
+                    : recadoDoMicrofone(motivoMic)}
+                </Aviso>
+                <ComoAutorizar />
+              </div>
+            ) : (
+              <p className="px-2 text-xs leading-relaxed text-suave">
+                O celular vai pedir o microfone: é para você conversar por voz
+                com quem atender. Depois de autorizar uma vez, ele não pergunta
+                mais.
+              </p>
+            )}
+
             <Botao type="submit" disabled={enviando} className="mt-1">
               {enviando ? "Chamando…" : `Chamar ${setor.nome}`}
             </Botao>
-
-            <p className="px-2 text-center text-xs leading-relaxed text-suave">
-              O celular vai pedir o microfone: é para você conversar por voz
-              com quem atender.
-            </p>
           </form>
         </>
       )}
