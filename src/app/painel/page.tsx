@@ -89,7 +89,6 @@ export default function Painel() {
    * a tela mostra as iniciais.
    */
   const [fotos, setFotos] = useState<Record<string, string>>({});
-  const fotosPedidas = useRef<Set<string>>(new Set());
   const candidatosRef = useRef<RTCIceCandidateInit[]>([]);
   const toqueRef = useRef<{ parar: () => void } | null>(null);
 
@@ -158,31 +157,46 @@ export default function Painel() {
   const recebendo =
     !emChamada && !liberada ? (chamandoVoce[0] ?? null) : null;
 
-  // Busca a foto de quem está na tela, com algumas tentativas: ela sobe
-  // depois que a portaria já começou a tocar.
+  // Quem está na tela agora, só o id e se tem foto.
+  //
+  // ATENÇÃO: o efeito abaixo depende destes dois valores, e não dos objetos
+  // `recebendo`/`emChamada`. Isso não é estilo, é o conserto de um bug:
+  // aqueles objetos são recriados a cada evento do tempo real, então o
+  // efeito rodava de novo, a limpeza matava a cadeia de tentativas e a
+  // execução nova desistia por achar que a foto já havia sido pedida. A
+  // foto só aparecia se a primeiríssima tentativa achasse o arquivo — o
+  // que no teste acontecia (o almoxarife entrava depois) e na obra não.
+  // Com um id em texto, o efeito só roda quando a pessoa na tela muda.
+  const naTela = recebendo ?? emChamada;
+  const idNaTela = naTela?.id ?? null;
+  const temSelfieNaTela = naTela?.tem_selfie ?? false;
+
+  // Busca a foto de quem está na tela, insistindo: ela sobe depois que a
+  // portaria já começou a tocar, e no 4G da obra isso pode demorar.
   useEffect(() => {
-    const visita = recebendo ?? emChamada;
-    if (!visita?.tem_selfie || fotosPedidas.current.has(visita.id)) return;
-    fotosPedidas.current.add(visita.id);
+    if (!idNaTela || !temSelfieNaTela) return;
 
     let valendo = true;
     let tentativas = 0;
     const buscar = async () => {
-      const url = await urlDaSelfie(visita.id);
+      const url = await urlDaSelfie(idNaTela);
       if (!valendo) return;
       if (url) {
-        setFotos((atuais) => ({ ...atuais, [visita.id]: url }));
+        setFotos((atuais) => ({ ...atuais, [idNaTela]: url }));
         return;
       }
       tentativas += 1;
-      if (tentativas < 8) window.setTimeout(buscar, 1200);
+      // Vinte tentativas de 1,5 s dão meio minuto, que é mais do que uma
+      // chamada toca. Antes eram oito de 1,2 s, e numa conexão ruim a foto
+      // chegava depois de a busca já ter desistido.
+      if (tentativas < 20) window.setTimeout(buscar, 1500);
     };
     void buscar();
 
     return () => {
       valendo = false;
     };
-  }, [recebendo, emChamada]);
+  }, [idNaTela, temSelfieNaTela]);
 
   useEffect(() => {
     const deveTocar = recebendo !== null;
