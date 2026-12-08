@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import {
   DoorOpen,
   Mic,
@@ -36,18 +37,67 @@ function relogio(segundos: number): string {
 }
 
 /**
+ * Mostra o visitante ao vivo, pela câmera dele.
+ *
+ * O vídeo vai só numa direção: quem atende vê, e não é visto. Fica redondo
+ * e do mesmo tamanho da foto, de propósito — é a mesma informação, só mais
+ * recente, e a tela não deve dar um pulo quando o vídeo entra.
+ */
+function AoVivo({ video, nome }: { video: MediaStream; nome: string }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const elemento = videoRef.current;
+    if (!elemento) return;
+    elemento.srcObject = video;
+    // Sem som: o áudio da conversa sai pelo <audio> do painel. Dois
+    // elementos tocando a mesma voz dão eco.
+    void elemento.play().catch(() => {});
+  }, [video]);
+
+  return (
+    <span className="relative">
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        aria-label={`Vídeo ao vivo de ${nome}`}
+        className="h-28 w-28 rounded-full bg-black/40 object-cover ring-2 ring-inset ring-white/25"
+      />
+      <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white shadow-botao">
+        ao vivo
+      </span>
+    </span>
+  );
+}
+
+/**
  * O rosto e os dados de quem está chamando.
  *
- * A foto é a selfie que o visitante tirou no portão, e é o ponto todo da
- * tela: quem atende decide se abre o portão olhando para a pessoa. Ela
- * sobe para o armazenamento logo depois de a chamada começar, então pode
- * levar um instante para chegar — enquanto não chega, ficam as iniciais,
- * que é como era antes.
+ * Três níveis, do melhor para o pior, porque cada um pode faltar:
+ *
+ *   1. vídeo ao vivo, se o visitante tem câmera e a conversa já conectou;
+ *   2. a foto tirada no portão, que já está lá quando a portaria toca;
+ *   3. as iniciais do nome, que é como era antes de tudo isso.
+ *
+ * O ponto todo da tela é este: quem atende decide se abre o portão olhando
+ * para a pessoa.
  */
-function Identificacao({ visita, foto }: { visita: Visita; foto?: string | null }) {
+function Identificacao({
+  visita,
+  foto,
+  video,
+}: {
+  visita: Visita;
+  foto?: string | null;
+  video?: MediaStream | null;
+}) {
   return (
     <>
-      {foto ? (
+      {video ? (
+        <AoVivo video={video} nome={visita.nome} />
+      ) : foto ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={foto}
@@ -107,6 +157,9 @@ export function ChamadaRecebida({
           </span>
           Chamada na portaria
         </p>
+        {/* Sem vídeo aqui de propósito: enquanto toca, a chamada ainda não
+            conectou e não existe imagem ao vivo. Quem atende vê a foto que o
+            visitante tirou no portão, e o vídeo entra quando ele aceita. */}
         <Identificacao visita={visita} foto={foto} />
         <p className="text-sm tabular-nums text-white/45">
           tocando há {relogio(segundos)}
@@ -145,6 +198,8 @@ export function ChamadaRecebida({
 type PropsEmChamada = {
   visita: Visita;
   foto?: string | null;
+  /** A câmera do visitante, quando ele tem e autoriza. */
+  video?: MediaStream | null;
   estadoVoz: EstadoVoz;
   segundos: number;
   mudo: boolean;
@@ -194,6 +249,7 @@ function AvisoSemVoz({ comTelefone }: { comTelefone: boolean }) {
 export function ChamadaEmAndamento({
   visita,
   foto,
+  video,
   estadoVoz,
   segundos,
   mudo,
@@ -216,7 +272,7 @@ export function ChamadaEmAndamento({
         <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-400">
           {rotuloVoz[estadoVoz]}
         </p>
-        <Identificacao visita={visita} foto={foto} />
+        <Identificacao visita={visita} foto={foto} video={video} />
         <p className="text-sm tabular-nums text-white/45">
           {relogio(segundos)}
         </p>
@@ -353,11 +409,48 @@ export function ChamadaSaindo({
 
 // ------------------------------------------- lado do visitante: em conversa
 
+/**
+ * A própria imagem do visitante, pequena, enquanto ele fala.
+ *
+ * Existe por dois motivos. O primeiro é honestidade: ninguém deve ser
+ * filmado sem perceber, e quem está no portão tem o direito de ver que o
+ * rosto dele está indo ao vivo para dentro da obra. O segundo é prático: é
+ * assim que a pessoa enquadra o rosto, em vez de mandar imagem do chão.
+ */
+function MinhaImagem({ camera }: { camera: MediaStream }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const elemento = videoRef.current;
+    if (!elemento) return;
+    elemento.srcObject = camera;
+    void elemento.play().catch(() => {});
+  }, [camera]);
+
+  return (
+    <div className="flex flex-col items-center gap-2">
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        aria-label="A sua imagem, como a obra está vendo"
+        // Espelhado, para a pessoa se ver como se olhasse num espelho.
+        className="h-24 w-24 -scale-x-100 rounded-2xl bg-black/40 object-cover ring-1 ring-inset ring-white/20"
+      />
+      <p className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+        sua câmera está ligada
+      </p>
+    </div>
+  );
+}
+
 export function ConversaVisitante({
   setor,
   segundos,
   mudo,
   semMicrofone,
+  camera,
   estadoVoz,
   precisaToque,
   aoLiberarSom,
@@ -368,6 +461,8 @@ export function ConversaVisitante({
   segundos: number;
   mudo: boolean;
   semMicrofone: boolean;
+  /** A câmera do visitante, quando ligou. Null = chamada só de voz. */
+  camera?: MediaStream | null;
   estadoVoz: EstadoVoz;
   precisaToque: boolean;
   aoLiberarSom: () => void;
@@ -385,13 +480,22 @@ export function ConversaVisitante({
         <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-400">
           {setor} atendeu
         </p>
-        <Circulo texto={setor.slice(0, 2).toUpperCase()} />
+        {camera ? (
+          <MinhaImagem camera={camera} />
+        ) : (
+          <Circulo texto={setor.slice(0, 2).toUpperCase()} />
+        )}
         <h1 className="text-center text-2xl font-semibold tracking-tight text-white">
           {estadoVoz === "conectando" ? "Conectando a voz…" : "Fale agora"}
         </h1>
+        {/* O texto muda com a câmera, e não é detalhe: "encoste no ouvido"
+            e "mostre o rosto" são posições opostas do mesmo aparelho. Com
+            câmera, pedir o celular à frente do rosto é o que faz a imagem
+            servir para alguma coisa. */}
         <p className="max-w-xs text-center text-base text-white/65">
-          Encoste o celular no ouvido, como numa ligação, e diga o que você
-          precisa.
+          {camera
+            ? "Segure o celular à frente do rosto e fale no viva-voz, para a obra ver você."
+            : "Encoste o celular no ouvido, como numa ligação, e diga o que você precisa."}
         </p>
         <p className="text-sm tabular-nums text-white/40">{relogio(segundos)}</p>
 

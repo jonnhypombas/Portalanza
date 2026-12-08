@@ -191,6 +191,38 @@ que comprar e o que falta confirmar estão em `RECONHECIMENTO-FACIAL.md`.
   `chamada-<id da visita>`.
 - O microfone do visitante é pedido no toque do botão "Chamar", para a voz já
   estar pronta quando atenderem. Negar não impede a chamada.
+- **O vídeo vai só numa direção**: o visitante mostra o rosto, quem atende
+  não mostra nada. Quem trabalha na obra atende de dentro do barracão,
+  almoçando, às vezes no banheiro. Quem atende é o ofertante e abre um
+  canal de vídeo `recvonly`; o visitante encaixa a câmera dele na resposta.
+  A câmera de quem atende **nunca** é pedida — tem teste para isso.
+- **Câmera e microfone são pedidos em chamadas separadas do navegador**, e
+  isso não é preciosismo: num `getUserMedia` só, a câmera falhando (tapada,
+  ocupada, negada) voltaria **sem microfone também**, e a pessoa ficaria no
+  portão sem conseguir falar. Voz é o que não pode faltar; câmera é
+  dispensável. `pedirCamera()` devolve `null` sem drama, e quem chama não
+  deve tratar isso como erro.
+- Não mexa em `pedirMicrofone()` para acrescentar vídeo. A ordem das linhas
+  lá dentro é o que faz o iPhone liberar o microfone, e já quebrou uma vez.
+- O vídeo é limitado a 250 kbps (`BANDA_DO_VIDEO`), via `setParameters` no
+  remetente. Importa por dois motivos: passa pelo retransmissor da
+  Cloudflare, que cobra por giga depois de 1 TB, e o navegador sozinho é
+  otimista demais sobre o que o 4G do portão aguenta — a imagem engasga e a
+  voz sofre junto.
+- A tela do visitante **muda de texto** quando a câmera liga: "encoste o
+  celular no ouvido" e "mostre o rosto" são posições opostas do mesmo
+  aparelho. Com câmera, pede viva-voz à frente do rosto.
+- O visitante **vê a própria imagem** enquanto fala, com o aviso "sua câmera
+  está ligada". Isso não é enfeite: ninguém deve ser filmado sem perceber.
+- Em `TelaChamada`, `Identificacao` tem três degraus, nessa ordem: vídeo ao
+  vivo, foto do portão, iniciais do nome. A tela de **toque** não recebe
+  vídeo de propósito — a chamada ainda não conectou e não existe imagem.
+- **A busca da foto no painel depende do ID em texto, não do objeto da
+  visita.** Os objetos são recriados a cada evento do tempo real; dependendo
+  deles, o efeito rodava de novo, a limpeza matava a cadeia de tentativas e
+  a foto só aparecia se a primeiríssima busca achasse o arquivo. Ver
+  `testes/foto-na-chamada.js`, que atrasa o envio de propósito — sem o
+  atraso o teste passa até com o código quebrado.
 - O painel toca e vibra enquanto houver chamada para o setor da pessoa logada
   (`src/lib/toque.ts`, sobre `src/lib/som.ts`).
 - **Nunca faça som com a Web Audio API neste projeto.** No iPhone a chavinha

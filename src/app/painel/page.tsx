@@ -89,6 +89,17 @@ export default function Painel() {
    * a tela mostra as iniciais.
    */
   const [fotos, setFotos] = useState<Record<string, string>>({});
+
+  /**
+   * O vídeo ao vivo do visitante, quando ele tem câmera e autoriza.
+   *
+   * Não substitui a foto: a foto aparece já no toque, antes de a chamada
+   * conectar, e continua valendo quando o visitante não tem câmera. O vídeo
+   * entra por cima depois que a conversa começa.
+   */
+  const [videoDoVisitante, setVideoDoVisitante] = useState<MediaStream | null>(
+    null,
+  );
   const candidatosRef = useRef<RTCIceCandidateInit[]>([]);
   const toqueRef = useRef<{ parar: () => void } | null>(null);
 
@@ -217,6 +228,7 @@ export default function Painel() {
     candidatosRef.current = [];
     if (audioRef.current) audioRef.current.srcObject = null;
     setEmChamada(null);
+    setVideoDoVisitante(null);
     setInicioConversa(null);
     setMudo(false);
     setPrecisaToque(false);
@@ -290,6 +302,11 @@ export default function Painel() {
     const conexao = criarConexao({
       servidores,
       microfone,
+      // Pede um canal de vídeo só de recebimento: o visitante mostra o
+      // rosto, quem atende não mostra nada. Não pedimos câmera aqui, e a
+      // oferta sai declarada como "só recebo vídeo", então o navegador de
+      // quem atende nem acende a câmera dele.
+      receberVideo: true,
       aoGerarCandidato: (candidato) =>
         canal.enviar({ tipo: "candidato", candidato }),
       aoChegarAudio: (faixa) => {
@@ -297,6 +314,7 @@ export default function Painel() {
           setPrecisaToque(!tocou),
         );
       },
+      aoChegarVideo: (faixa) => setVideoDoVisitante(faixa),
       aoMudarEstado: (estado) => {
         if (estado === "connected") {
           setEstadoVoz(microfoneRef.current ? "falando" : "sem-voz");
@@ -310,7 +328,10 @@ export default function Painel() {
 
     canal.enviar({ tipo: "atendida" });
 
-    const oferta = await conexao.createOffer({ offerToReceiveAudio: true });
+    const oferta = await conexao.createOffer({
+      offerToReceiveAudio: true,
+      offerToReceiveVideo: true,
+    });
     await conexao.setLocalDescription(oferta);
     canal.enviar({ tipo: "oferta", sdp: oferta });
   }
@@ -377,6 +398,7 @@ export default function Painel() {
         <ChamadaEmAndamento
           visita={emChamada}
           foto={fotos[emChamada.id]}
+          video={videoDoVisitante}
           estadoVoz={estadoVoz}
           segundos={
             inicioConversa ? Math.floor((agora - inicioConversa) / 1000) : 0

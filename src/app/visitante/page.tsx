@@ -23,6 +23,7 @@ import {
   criarConexao,
   encerrarConexao,
   ligarAudio,
+  pedirCamera,
   pedirMicrofone,
   servidoresDeVoz,
   type Canal,
@@ -57,6 +58,16 @@ export default function Visitante() {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
   const [atendido, setAtendido] = useState(false);
+  /**
+   * A câmera do visitante, quando ela ligou.
+   *
+   * É estado e não `ref` porque a tela DESENHA com isto: a pessoa vê a
+   * própria imagem enquanto fala. Ninguém deve ser filmado sem perceber, e
+   * quem está no portão tem o direito de ver que o rosto dele está indo ao
+   * vivo para dentro da obra. Se a câmera não vier, fica `null` e a chamada
+   * segue só com voz, sem a tela prometer o que não está acontecendo.
+   */
+  const [camera, setCamera] = useState<MediaStream | null>(null);
   const [microfoneLiberado, setMicrofoneLiberado] = useState(true);
   const [motivoMic, setMotivoMic] = useState<MotivoMicrofone>("ok");
   const [micBloqueado, setMicBloqueado] = useState(false);
@@ -115,6 +126,10 @@ export default function Visitante() {
     microfoneRef.current = null;
     candidatosRef.current = [];
     if (audioRef.current) audioRef.current.srcObject = null;
+    // Quem para as faixas da câmera é `encerrarConexao`, logo acima, que
+    // chama `liberarCamera`. Aqui só se esquece a referência, para a tela
+    // parar de desenhar um vídeo que já morreu.
+    setCamera(null);
     setAtendido(false);
     setInicioConversa(null);
     setMudo(false);
@@ -186,9 +201,18 @@ export default function Visitante() {
       setAtendido(true);
       setInicioConversa((atual) => atual ?? Date.now());
       const { servidores } = await servidoresDeVoz(visitaId.current);
+
+      // A câmera é pedida só agora, quando alguém atendeu de verdade: não
+      // faz sentido acender a câmera de quem está esperando na fila. Se não
+      // vier, a chamada segue só com voz — é por isso que ela é pedida à
+      // parte do microfone, e não na mesma chamada do navegador.
+      const cameraDaChamada = await pedirCamera();
+      setCamera(cameraDaChamada);
+
       const conexao = criarConexao({
         servidores,
         microfone: microfoneRef.current,
+        camera: cameraDaChamada,
         aoGerarCandidato: (candidato) =>
           canalRef.current?.enviar({ tipo: "candidato", candidato }),
         aoChegarAudio: (faixa) => {
@@ -464,6 +488,7 @@ export default function Visitante() {
             }
             mudo={mudo}
             semMicrofone={!microfoneLiberado}
+            camera={camera}
             estadoVoz={estadoVoz}
             precisaToque={precisaToque}
             aoLiberarSom={() => void liberarSom()}

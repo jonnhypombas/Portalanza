@@ -262,20 +262,113 @@ export function liberarMicrofone() {
   marcarMicrofoneEmUso(false);
 }
 
+/* -------------------------------------------------------------------------
+ * A câmera do visitante
+ *
+ * O vídeo vai só numa direção: o visitante mostra o rosto, quem atende não
+ * mostra nada. Quem trabalha na obra atende de dentro do barracão, às vezes
+ * no banheiro, às vezes almoçando — não vai querer aparecer, e não precisa.
+ *
+ * Por que a câmera tem função própria, em vez de entrar no `getUserMedia`
+ * junto com o áudio: se os dois forem pedidos na mesma chamada e a câmera
+ * falhar (tampada, ocupada por outro aplicativo, negada), a chamada volta
+ * SEM MICROFONE TAMBÉM, e a pessoa fica no portão sem conseguir falar. O
+ * microfone é o que não pode faltar; a câmera é bem-vinda e dispensável.
+ *
+ * O caminho do microfone em `pedirMicrofone` continua intocado de propósito:
+ * a ordem das linhas lá dentro é o que faz o iPhone liberar o microfone, e
+ * isso já quebrou uma vez.
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Quanto a câmera do visitante pode gastar de banda, em bits por segundo.
+ *
+ * 250 kbps dá uma imagem boa o suficiente para reconhecer um rosto numa
+ * tela de celular, e são uns 1,9 MB por minuto de conversa. Importa porque
+ * o vídeo passa pelo retransmissor da Cloudflare, que é grátis até 1 TB por
+ * mês e depois cobra por giga — e porque o 4G do portão é o que é.
+ */
+const BANDA_DO_VIDEO = 250_000;
+
+let cameraGuardada: MediaStream | null = null;
+
+function temVideoVivo(faixas: MediaStream | null): boolean {
+  return Boolean(
+    faixas?.getVideoTracks().some((faixa) => faixa.readyState === "live"),
+  );
+}
+
+/**
+ * Pede a câmera da frente do visitante.
+ *
+ * Devolve `null` sem drama quando não dá: a chamada segue só com voz. Quem
+ * chama isto NÃO deve tratar `null` como erro.
+ */
+export async function pedirCamera(): Promise<MediaStream | null> {
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.mediaDevices?.getUserMedia
+  ) {
+    return null;
+  }
+
+  if (temVideoVivo(cameraGuardada)) return cameraGuardada;
+
+  try {
+    const camera = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: "user",
+        width: { ideal: 480 },
+        height: { ideal: 480 },
+        // 15 quadros por segundo basta para conversa e corta banda à metade
+        // em relação aos 30 que o navegador usaria sozinho.
+        frameRate: { ideal: 15, max: 20 },
+      },
+      audio: false,
+    });
+    cameraGuardada = camera;
+    return camera;
+  } catch {
+    cameraGuardada = null;
+    return null;
+  }
+}
+
+/** Desliga a câmera. */
+export function liberarCamera() {
+  cameraGuardada?.getTracks().forEach((faixa) => faixa.stop());
+  cameraGuardada = null;
+}
+
 type OpcoesConexao = {
   /** De `servidoresDeVoz`. Sem eles a chamada só funciona no mesmo Wi-Fi. */
   servidores: RTCIceServer[];
   microfone: MediaStream | null;
+  /**
+   * A câmera, só do lado do visitante. Quem atende passa `null`: o vídeo
+   * vai numa direção só.
+   */
+  camera?: MediaStream | null;
+  /**
+   * Para quem atende: abre um canal de vídeo só de recebimento, para o
+   * visitante ter onde encaixar a câmera dele.
+   */
+  receberVideo?: boolean;
   aoGerarCandidato: (candidato: RTCIceCandidateInit) => void;
   aoChegarAudio: (faixa: MediaStream) => void;
+  /** Chamado quando o vídeo do visitante começa a chegar. */
+  aoChegarVideo?: (faixa: MediaStream) => void;
   aoMudarEstado?: (estado: RTCPeerConnectionState) => void;
 };
 
 export function criarConexao({
   servidores,
   microfone,
+  camera,
+  receberVideo,
   aoGerarCandidato,
   aoChegarAudio,
+  aoChegarVideo,
   aoMudarEstado,
 }: OpcoesConexao): RTCPeerConnection {
   const conexao = new RTCPeerConnection({ iceServers: servidores });
@@ -288,12 +381,40 @@ export function criarConexao({
   // para continuar ouvindo o outro lado.
   if (!microfone) conexao.addTransceiver("audio", { direction: "recvonly" });
 
+  // Quem atende: abre o canal de vídeo declarado como "só recebo". É isso
+  // que faz a oferta carregar uma linha de vídeo para o visitante preencher.
+  if (receberVideo) {
+    conexao.addTransceiver("video", { direction: "recvonly" });
+  }
+
+  // O visitante: encaixa a câmera. O `addTrack` reaproveita o canal de vídeo
+  // que veio na oferta, e aí o canal fica "só envio" do lado dele.
+  const faixaDeVideo = camera?.getVideoTracks()[0];
+  if (faixaDeVideo && camera) {
+    const remetente = conexao.addTrack(faixaDeVideo, camera);
+    // Limita a banda. Sem isto o navegador sobe a qualidade até onde a
+    // conexão aguentar, e o que ele acha que aguenta no 4G da obra costuma
+    // ser otimista — a imagem engasga e a voz, que é o que importa, sofre.
+    try {
+      const parametros = remetente.getParameters();
+      parametros.encodings = [
+        { ...(parametros.encodings?.[0] ?? {}), maxBitrate: BANDA_DO_VIDEO },
+      ];
+      void remetente.setParameters(parametros);
+    } catch {
+      // Navegador antigo sem `setParameters`: fica sem limite, e tudo bem.
+    }
+  }
+
   conexao.onicecandidate = (evento) => {
     if (evento.candidate) aoGerarCandidato(evento.candidate.toJSON());
   };
 
   conexao.ontrack = (evento) => {
-    if (evento.streams[0]) aoChegarAudio(evento.streams[0]);
+    const fluxo = evento.streams[0];
+    if (!fluxo) return;
+    if (evento.track.kind === "video") aoChegarVideo?.(fluxo);
+    else aoChegarAudio(fluxo);
   };
 
   conexao.onconnectionstatechange = () => {
@@ -402,6 +523,9 @@ export function encerrarConexao(
     microfone.getTracks().forEach((faixa) => faixa.stop());
     liberarMicrofone();
   }
+  // A câmera sai sempre, mesmo que esta chamada não a tenha usado: uma luz
+  // de câmera acesa depois de desligar assusta, e com razão.
+  liberarCamera();
   if (!conexao) return;
   conexao.onicecandidate = null;
   conexao.ontrack = null;
