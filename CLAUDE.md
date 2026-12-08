@@ -129,6 +129,49 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, já configuradas na Vercel e em
   `.env.local`. São publicáveis de propósito; quem protege os dados é o RLS.
 
+## Acesso por reconhecimento facial (migrações 0006 e 0007)
+
+O leitor facial do portão reconhece o rosto com a câmera dele e **pergunta ao
+Portalanza** se libera. É o "Modo Pro" da Control iD. O desenho completo, o
+que comprar e o que falta confirmar estão em `RECONHECIMENTO-FACIAL.md`.
+
+- **`trabalhadores` não é `funcionarios`.** `funcionarios` são as cinco
+  pessoas com login que atendem a chamada do visitante. `trabalhadores` é
+  quem passa na catraca: pessoal da obra e das empreiteiras, sem login
+  nenhum. A primeira tentativa da migração 0006 quebrou exatamente por
+  tentar usar o nome já ocupado.
+- A tabela `trabalhadores` **não entra no Realtime**: tem CPF, e o Realtime
+  transmite a linha inteira. Mesmo motivo de `visitas_documento`.
+- Quem decide é `decidir_acesso`, `security definer`. O leitor se autentica
+  com o `segredo` da tabela `leitores`, e esse segredo **não serve para ler
+  nada** — só para perguntar se um código pode passar. `leitores` não tem
+  política alguma: leitor novo é cadastrado à mão no painel do Supabase, na
+  hora de instalar, que é quando o segredo é gerado.
+- O segredo fica preso ao primeiro `device_id` que aparecer. Copiado para
+  outro aparelho, para de funcionar.
+- **"A última passagem" se descobre por `passagens.ordem`, nunca por
+  `ocorrido_em`.** `ocorrido_em` já foi `now()`, que é a hora da transação, e
+  duas passagens empatavam: quem acabara de sair era barrado na entrada com
+  "você já está dentro". `ordem` é uma sequência e não empata. Foi o conserto
+  da migração 0007.
+- A rota é `src/app/api/acesso/[...caminho]/route.ts`, curinga de propósito:
+  o aparelho acrescenta o nome do evento ao caminho configurado nele, então
+  o pedido chega em `/api/acesso/<segredo>/new_user_identified.fcgi`. Precisa
+  do `await connection()` no começo, como `/api/turn`.
+- **Recusa responde 200, não erro.** Com um erro, o aparelho conta falha de
+  comunicação e, depois de três, entra em contingência: passa a decidir
+  sozinho com o cadastro guardado nele, ou seja, volta a ABRIR o portão por
+  conta própria. Negando com 200 o portão fica fechado e alguém reclama em
+  dez minutos. A exceção é o banco não responder: aí a resposta é 503 de
+  propósito, porque não sabemos a resposta e a contingência com o cadastro
+  de ontem é melhor que um palpite.
+- `device_is_alive.fcgi` precisa receber sucesso: é essa resposta que tira o
+  aparelho da contingência.
+- Testar sem aparelho: `testes/fixtures.sql` no editor do Supabase, depois
+  `node testes/leitor-falso.js` com o `next dev -p 3100` rodando, depois
+  `testes/fixtures-apagar.sql`. O banco é o mesmo de produção, então **apague
+  as fixturas no fim** — leitor de teste é um segredo a mais circulando.
+
 ## Chamada de voz
 
 - Visitante e funcionário conversam por voz direto entre os aparelhos
