@@ -12,6 +12,12 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Os testes de `testes/` são scripts de Node, rodados à mão com
+    // `node testes/<arquivo>.js`. Usam `require` porque é o que o Node usa
+    // num arquivo .js solto, e as regras daqui são as do site, que é outra
+    // coisa. Sem esta linha o lint reprova a pasta inteira — e reprovava
+    // mesmo, calado, porque ninguém olhava além de `src/`.
+    "testes/**",
   ]),
 ]);
 

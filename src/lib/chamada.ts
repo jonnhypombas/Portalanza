@@ -118,7 +118,23 @@ export function esquecerServidoresDeVoz() {
   guardados = null;
 }
 
-/** Canal de combinação da chamada, um por visita. */
+/**
+ * Canal de combinação da chamada, um por visita.
+ *
+ * As mensagens esperam o canal entrar no ar antes de sair, e isso é o ponto
+ * principal daqui. O Realtime deixa MANDAR na hora, por outro caminho, mas
+ * só deixa RECEBER depois de o canal estar de pé — e não guarda recado para
+ * quem chega atrasado. Quem atende abre o canal e manda a oferta no instante
+ * seguinte; se o visitante responder antes de o canal de quem atende estar
+ * ouvindo, a resposta se perde e não volta.
+ *
+ * O estrago é silencioso e engana: o visitante vê a própria câmera e acha
+ * que está conversando, enquanto quem atende fica só com a foto e sem voz,
+ * sem nenhum erro na tela.
+ *
+ * Segurando a primeira mensagem até o canal estar no ar, a conta fecha: na
+ * hora em que o outro lado pode responder, este lado já está escutando.
+ */
 export function abrirCanal(
   visitaId: string,
   aoReceber: (sinal: Sinal) => void,
@@ -127,15 +143,27 @@ export function abrirCanal(
     config: { broadcast: { self: false } },
   });
 
+  let noAr = false;
+  const esperando: Sinal[] = [];
+
+  const despachar = (sinal: Sinal) => {
+    void canal.send({ type: "broadcast", event: "sinal", payload: sinal });
+  };
+
   canal
     .on("broadcast", { event: "sinal" }, ({ payload }) => {
       aoReceber(payload as Sinal);
     })
-    .subscribe();
+    .subscribe((estado) => {
+      if (estado !== "SUBSCRIBED" || noAr) return;
+      noAr = true;
+      while (esperando.length) despachar(esperando.shift() as Sinal);
+    });
 
   return {
     enviar: (sinal) => {
-      void canal.send({ type: "broadcast", event: "sinal", payload: sinal });
+      if (noAr) despachar(sinal);
+      else esperando.push(sinal);
     },
     fechar: () => {
       void supabase.removeChannel(canal);
@@ -340,15 +368,78 @@ export function liberarCamera() {
   cameraGuardada = null;
 }
 
+/**
+ * Limita o que a câmera pode gastar de banda.
+ *
+ * Sem isto o navegador sobe a qualidade até onde acha que a conexão aguenta,
+ * e o que ele acha no 4G da obra costuma ser otimista: a imagem engasga e a
+ * voz, que é o que importa, sofre junto.
+ */
+function limitarBanda(remetente: RTCRtpSender) {
+  try {
+    const parametros = remetente.getParameters();
+    parametros.encodings = [
+      { ...(parametros.encodings?.[0] ?? {}), maxBitrate: BANDA_DO_VIDEO },
+    ];
+    void remetente.setParameters(parametros);
+  } catch {
+    // Navegador antigo, ou canal ainda não combinado: fica sem limite, e
+    // tudo bem — é melhor vídeo sem limite que vídeo nenhum.
+  }
+}
+
+/**
+ * Encaixa a câmera do visitante no canal de vídeo que veio na oferta.
+ *
+ * Chamar **depois** de `setRemoteDescription` e **antes** de `createAnswer`.
+ *
+ * Por que não dentro de `criarConexao`, com `addTrack`, que era como estava:
+ * naquele caminho a câmera entrava antes de a oferta chegar, então o
+ * navegador criava um canal de vídeo próprio e depois tinha que casá-lo
+ * sozinho com a linha de vídeo da oferta. Funciona, mas depende de o
+ * navegador casar certo, e é o tipo de coisa que cada navegador faz à sua
+ * maneira. Aqui o canal não é adivinhado: é o que a oferta abriu.
+ *
+ * De lambuja, a câmera deixou de atrasar a combinação: antes a oferta ficava
+ * esperando o `getUserMedia` da câmera terminar, o que num celular leva
+ * segundos, e a voz só começava a conectar depois disso.
+ *
+ * Devolve se a câmera entrou mesmo, para a tela não prometer o que não há.
+ */
+export async function encaixarCamera(
+  conexao: RTCPeerConnection,
+  camera: MediaStream | null,
+): Promise<boolean> {
+  const faixa = camera?.getVideoTracks()[0];
+  if (!faixa) return false;
+
+  // O canal de vídeo que o outro lado abriu: é de vídeo, e ainda não tem
+  // nada saindo por ele.
+  const canal = conexao
+    .getTransceivers()
+    .find((t) => t.receiver.track?.kind === "video" && !t.sender.track);
+
+  // Quem atende não abriu canal de vídeo — está numa versão antiga da
+  // página. Não há onde encaixar, e abrir um canal novo agora estragaria a
+  // combinação já feita. A conversa segue só com voz.
+  if (!canal) return false;
+
+  try {
+    await canal.sender.replaceTrack(faixa);
+    // A oferta veio "só recebo", então deste lado é "só envio". Sem dizer
+    // isto o navegador responde "inativo" e a imagem não sai.
+    canal.direction = "sendonly";
+    limitarBanda(canal.sender);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 type OpcoesConexao = {
   /** De `servidoresDeVoz`. Sem eles a chamada só funciona no mesmo Wi-Fi. */
   servidores: RTCIceServer[];
   microfone: MediaStream | null;
-  /**
-   * A câmera, só do lado do visitante. Quem atende passa `null`: o vídeo
-   * vai numa direção só.
-   */
-  camera?: MediaStream | null;
   /**
    * Para quem atende: abre um canal de vídeo só de recebimento, para o
    * visitante ter onde encaixar a câmera dele.
@@ -364,7 +455,6 @@ type OpcoesConexao = {
 export function criarConexao({
   servidores,
   microfone,
-  camera,
   receberVideo,
   aoGerarCandidato,
   aoChegarAudio,
@@ -387,32 +477,20 @@ export function criarConexao({
     conexao.addTransceiver("video", { direction: "recvonly" });
   }
 
-  // O visitante: encaixa a câmera. O `addTrack` reaproveita o canal de vídeo
-  // que veio na oferta, e aí o canal fica "só envio" do lado dele.
-  const faixaDeVideo = camera?.getVideoTracks()[0];
-  if (faixaDeVideo && camera) {
-    const remetente = conexao.addTrack(faixaDeVideo, camera);
-    // Limita a banda. Sem isto o navegador sobe a qualidade até onde a
-    // conexão aguentar, e o que ele acha que aguenta no 4G da obra costuma
-    // ser otimista — a imagem engasga e a voz, que é o que importa, sofre.
-    try {
-      const parametros = remetente.getParameters();
-      parametros.encodings = [
-        { ...(parametros.encodings?.[0] ?? {}), maxBitrate: BANDA_DO_VIDEO },
-      ];
-      void remetente.setParameters(parametros);
-    } catch {
-      // Navegador antigo sem `setParameters`: fica sem limite, e tudo bem.
-    }
-  }
+  // A câmera do visitante NÃO entra aqui: ela é encaixada por
+  // `encaixarCamera`, depois de a oferta chegar. Ver o comentário lá.
 
   conexao.onicecandidate = (evento) => {
     if (evento.candidate) aoGerarCandidato(evento.candidate.toJSON());
   };
 
   conexao.ontrack = (evento) => {
-    const fluxo = evento.streams[0];
-    if (!fluxo) return;
+    // `evento.streams` costuma vir preenchido, mas vem VAZIO quando o outro
+    // lado mandou a faixa sem declarar a que grupo ela pertence — o que
+    // acontece, por exemplo, quando ele encaixa a câmera com `replaceTrack`.
+    // Antes isto fazia a faixa ser descartada em silêncio: a imagem chegava
+    // e ninguém mostrava. Agora, faltando o grupo, montamos um só com ela.
+    const fluxo = evento.streams[0] ?? new MediaStream([evento.track]);
     if (evento.track.kind === "video") aoChegarVideo?.(fluxo);
     else aoChegarAudio(fluxo);
   };

@@ -18,8 +18,14 @@ export type EstadoVoz = "conectando" | "falando" | "sem-voz";
  * Fundo das telas de chamada: escuro, como um telefone tocando, com um
  * clarão atrás do rosto para a tela não ficar um retângulo chapado.
  */
-const fundoChamada =
-  "fixed inset-0 z-50 flex flex-col items-center bg-noite bg-[radial-gradient(60rem_38rem_at_50%_22%,rgba(255,255,255,0.09),transparent_70%)] px-6 pb-12 pt-12";
+/**
+ * A tela de chamada sem o espaçamento de baixo, porque a tela de conversa
+ * precisa que o bloco de botões encoste no fim e fique grudado lá.
+ */
+const fundoChamadaBase =
+  "fixed inset-0 z-50 flex flex-col items-center bg-noite bg-[radial-gradient(60rem_38rem_at_50%_22%,rgba(255,255,255,0.09),transparent_70%)] px-6 pt-12";
+
+const fundoChamada = `${fundoChamadaBase} pb-12`;
 
 function iniciais(nome: string): string {
   const partes = nome.trim().split(/\s+/);
@@ -39,9 +45,14 @@ function relogio(segundos: number): string {
 /**
  * Mostra o visitante ao vivo, pela câmera dele.
  *
- * O vídeo vai só numa direção: quem atende vê, e não é visto. Fica redondo
- * e do mesmo tamanho da foto, de propósito — é a mesma informação, só mais
- * recente, e a tela não deve dar um pulo quando o vídeo entra.
+ * O vídeo vai só numa direção: quem atende vê, e não é visto.
+ *
+ * Fica GRANDE, e não do tamanho da foto: o serviço desta tela é decidir se
+ * abre o portão olhando para a pessoa, e num círculo de 112 pixels não se
+ * reconhece ninguém. Ocupa a largura toda que a tela permite, até 20rem, e
+ * no máximo 40% da altura, para não empurrar o resto para fora em celular
+ * pequeno. Como o corte é `object-cover`, em tela baixa ele só apara as
+ * beiradas em vez de encolher o rosto.
  */
 function AoVivo({ video, nome }: { video: MediaStream; nome: string }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -50,22 +61,35 @@ function AoVivo({ video, nome }: { video: MediaStream; nome: string }) {
     const elemento = videoRef.current;
     if (!elemento) return;
     elemento.srcObject = video;
+
     // Sem som: o áudio da conversa sai pelo <audio> do painel. Dois
     // elementos tocando a mesma voz dão eco.
-    void elemento.play().catch(() => {});
+    //
+    // E `play()` é tentado de novo a cada vez que o elemento ganha dado
+    // novo: no iPhone a primeira tentativa pode ser recusada porque ainda
+    // não havia imagem para tocar, e uma recusa engolida em silêncio deixa
+    // o quadro preto para sempre.
+    const tocar = () => void elemento.play().catch(() => {});
+    tocar();
+    elemento.addEventListener("loadedmetadata", tocar);
+    elemento.addEventListener("canplay", tocar);
+    return () => {
+      elemento.removeEventListener("loadedmetadata", tocar);
+      elemento.removeEventListener("canplay", tocar);
+    };
   }, [video]);
 
   return (
-    <span className="relative">
+    <span className="relative w-full max-w-[20rem]">
       <video
         ref={videoRef}
         autoPlay
         playsInline
         muted
         aria-label={`Vídeo ao vivo de ${nome}`}
-        className="h-28 w-28 rounded-full bg-black/40 object-cover ring-2 ring-inset ring-white/25"
+        className="aspect-square max-h-[40vh] w-full rounded-3xl bg-black/40 object-cover ring-1 ring-inset ring-white/20"
       />
-      <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white shadow-botao">
+      <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-brand px-3 py-1 text-xs font-semibold uppercase tracking-wide text-white shadow-botao">
         ao vivo
       </span>
     </span>
@@ -266,7 +290,7 @@ export function ChamadaEmAndamento({
       role="dialog"
       aria-modal="true"
       aria-label={`Conversa com ${visita.nome}`}
-      className={`${fundoChamada} overflow-y-auto`}
+      className={`${fundoChamadaBase} overflow-y-auto`}
     >
       <div className="flex flex-1 flex-col items-center justify-center gap-5 py-6">
         <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-400">
@@ -281,7 +305,13 @@ export function ChamadaEmAndamento({
         {precisaToque && <LiberarSom aoTocar={aoLiberarSom} />}
       </div>
 
-      <div className="flex w-full max-w-sm shrink-0 flex-col gap-3">
+      {/*
+        Grudado no fim da tela: com o vídeo grande o conteúdo de cima passa
+        a não caber em celular pequeno, e o botão de abrir o portão não pode
+        depender de alguém pensar em rolar a tela. O degradê é para o vídeo
+        não aparecer por baixo dos botões enquanto rola.
+      */}
+      <div className="sticky bottom-0 flex w-full max-w-sm shrink-0 flex-col gap-3 bg-gradient-to-t from-noite from-60% to-transparent pb-10 pt-6">
         <button
           type="button"
           onClick={aoLiberar}

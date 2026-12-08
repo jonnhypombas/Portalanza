@@ -260,6 +260,10 @@ export default function Painel() {
     if (!conexao) return;
 
     if (sinal.tipo === "resposta") {
+      // Só aceita resposta enquanto há oferta esperando por uma. Uma segunda
+      // resposta — repetida pelo Realtime, ou de uma combinação já fechada —
+      // faria o navegador recusar e derrubar a chamada que já estava de pé.
+      if (conexao.signalingState !== "have-local-offer") return;
       await conexao.setRemoteDescription(sinal.sdp);
       for (const candidato of candidatosRef.current) {
         await conexao.addIceCandidate(candidato).catch(() => {});
@@ -584,6 +588,17 @@ export default function Painel() {
           </ul>
         )}
       </section>
+
+      {/*
+        Qual publicação este aparelho está rodando. Serve para uma coisa só,
+        e importante: quando alguém diz que uma função nova não funciona, dá
+        para conferir se aquele celular está no código novo. Painel instalado
+        na tela inicial fica dias sem rebuscar o código, e aí a função está
+        no ar e o aparelho não sabe.
+      */}
+      <p className="pt-2 text-center text-[11px] text-suave/60">
+        versão {process.env.NEXT_PUBLIC_VERSAO ?? "?"}
+      </p>
     </main>
   );
 }

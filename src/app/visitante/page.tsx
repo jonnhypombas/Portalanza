@@ -21,7 +21,9 @@ import {
   abrirCanal,
   autorizacaoDoMicrofone,
   criarConexao,
+  encaixarCamera,
   encerrarConexao,
+  liberarCamera,
   ligarAudio,
   pedirCamera,
   pedirMicrofone,
@@ -202,17 +204,9 @@ export default function Visitante() {
       setInicioConversa((atual) => atual ?? Date.now());
       const { servidores } = await servidoresDeVoz(visitaId.current);
 
-      // A câmera é pedida só agora, quando alguém atendeu de verdade: não
-      // faz sentido acender a câmera de quem está esperando na fila. Se não
-      // vier, a chamada segue só com voz — é por isso que ela é pedida à
-      // parte do microfone, e não na mesma chamada do navegador.
-      const cameraDaChamada = await pedirCamera();
-      setCamera(cameraDaChamada);
-
       const conexao = criarConexao({
         servidores,
         microfone: microfoneRef.current,
-        camera: cameraDaChamada,
         aoGerarCandidato: (candidato) =>
           canalRef.current?.enviar({ tipo: "candidato", candidato }),
         aoChegarAudio: (faixa) => {
@@ -236,6 +230,21 @@ export default function Visitante() {
         await conexao.addIceCandidate(candidato).catch(() => {});
       }
       candidatosRef.current = [];
+
+      // A câmera é pedida só agora, quando alguém atendeu de verdade: não
+      // faz sentido acender a câmera de quem está esperando na fila. Se não
+      // vier, a chamada segue só com voz — é por isso que ela é pedida à
+      // parte do microfone, e não na mesma chamada do navegador.
+      //
+      // E entra aqui, depois da oferta, para ser encaixada no canal de vídeo
+      // que quem atende abriu, em vez de abrir um canal novo e esperar que
+      // os dois se encontrem. Ver `encaixarCamera`.
+      const cameraDaChamada = await pedirCamera();
+      const entrou = await encaixarCamera(conexao, cameraDaChamada);
+      // A tela só avisa "sua câmera está ligada" se a imagem está indo
+      // mesmo. Câmera acesa que não chega a ninguém é pior que nenhuma.
+      setCamera(entrou ? cameraDaChamada : null);
+      if (!entrou) liberarCamera();
 
       const resposta = await conexao.createAnswer();
       await conexao.setLocalDescription(resposta);

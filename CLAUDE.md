@@ -196,6 +196,25 @@ que comprar e o que falta confirmar estão em `RECONHECIMENTO-FACIAL.md`.
   almoçando, às vezes no banheiro. Quem atende é o ofertante e abre um
   canal de vídeo `recvonly`; o visitante encaixa a câmera dele na resposta.
   A câmera de quem atende **nunca** é pedida — tem teste para isso.
+- **A câmera do visitante entra por `encaixarCamera`, depois de
+  `setRemoteDescription` e antes de `createAnswer`** — nunca por `addTrack`
+  dentro de `criarConexao`. Encaixando no canal que a oferta abriu, não há
+  o que o navegador adivinhar. De quebra a câmera deixou de atrasar a
+  combinação: antes a resposta esperava o `getUserMedia` da câmera, que num
+  celular leva segundos.
+- **`ontrack` monta um `MediaStream` quando `evento.streams` vem vazio.**
+  Vem vazio quando o outro lado mandou a faixa sem dizer a que grupo ela
+  pertence, que é o caso de `replaceTrack`. Antes a faixa era descartada em
+  silêncio: a imagem chegava e ninguém mostrava.
+- **O canal de combinação segura as mensagens até entrar no ar**
+  (`abrirCanal`). O Realtime deixa mandar na hora, por outro caminho, mas só
+  deixa receber depois de o canal estar de pé, e não guarda recado para quem
+  chega atrasado. Quem atende abre o canal e manda a oferta no instante
+  seguinte; sem essa espera, uma resposta rápida do visitante se perdia — e o
+  estrago engana, porque o visitante vê a própria câmera e acha que está
+  conversando enquanto quem atende fica só com a foto e sem voz.
+- O painel **ignora resposta que chega fora de hora** (`signalingState !==
+  "have-local-offer"`): uma segunda resposta derrubaria a chamada já de pé.
 - **Câmera e microfone são pedidos em chamadas separadas do navegador**, e
   isso não é preciosismo: num `getUserMedia` só, a câmera falhando (tapada,
   ocupada, negada) voltaria **sem microfone também**, e a pessoa ficaria no
@@ -217,12 +236,40 @@ que comprar e o que falta confirmar estão em `RECONHECIMENTO-FACIAL.md`.
 - Em `TelaChamada`, `Identificacao` tem três degraus, nessa ordem: vídeo ao
   vivo, foto do portão, iniciais do nome. A tela de **toque** não recebe
   vídeo de propósito — a chamada ainda não conectou e não existe imagem.
+- **O vídeo ao vivo é grande** (largura toda até 20rem, no máximo 40% da
+  altura), não do tamanho da foto: o serviço da tela é decidir se abre o
+  portão olhando para a pessoa, e num círculo de 112px não se reconhece
+  ninguém. Por isso o bloco de botões da tela de conversa é `sticky
+  bottom-0`: com o vídeo grande o conteúdo não cabe em celular pequeno, e o
+  botão de abrir o portão não pode ficar abaixo da dobra. Há teste medindo a
+  posição do botão na tela — `isVisible()` não serve, porque considera
+  visível o que está no ar mas fora do campo de visão.
+- O `<video>` tenta `play()` de novo a cada `loadedmetadata`/`canplay`: no
+  iPhone a primeira tentativa pode ser recusada por ainda não haver imagem, e
+  uma recusa engolida deixa o quadro preto para sempre.
+- **O rodapé do painel mostra a versão publicada** (`NEXT_PUBLIC_VERSAO`,
+  montada no `next.config.ts` a partir do commit da Vercel). Quando a
+  portaria disser que uma função nova não funciona, a primeira coisa a
+  conferir é se aquele aparelho está no código novo: painel instalado na
+  tela inicial fica dias aberto sem rebuscar nada.
 - **A busca da foto no painel depende do ID em texto, não do objeto da
   visita.** Os objetos são recriados a cada evento do tempo real; dependendo
   deles, o efeito rodava de novo, a limpeza matava a cadeia de tentativas e
   a foto só aparecia se a primeiríssima busca achasse o arquivo. Ver
   `testes/foto-na-chamada.js`, que atrasa o envio de propósito — sem o
   atraso o teste passa até com o código quebrado.
+- **Teste de chamada em dois navegadores diferentes**: `testes/
+  video-no-iphone.js`, com `IPHONE=visitante|atende|ambos`. O WebKit é o
+  motor do Safari e de todo navegador no iPhone, e rodar os dois lados no
+  Chromium escondia qualquer diferença de navegador. Ele também imprime o
+  que os dois lados combinaram para o vídeo (direção e msid de cada SDP),
+  que é por onde se começa quando a imagem não chega. Precisa do WebKit
+  instalado: `npx playwright install-deps webkit && npx playwright install
+  webkit` (não rode `playwright install` sem nome, que troca o Chromium).
+- `testes/duas-chamadas.js` faz duas chamadas na mesma tela de quem atende.
+  A segunda é diferente da primeira: a senha do TURN fica guardada 45
+  minutos, então a oferta sai sem a busca que na primeira dava folga de
+  tempo ao canal de combinação.
 - O painel toca e vibra enquanto houver chamada para o setor da pessoa logada
   (`src/lib/toque.ts`, sobre `src/lib/som.ts`).
 - **Nunca faça som com a Web Audio API neste projeto.** No iPhone a chavinha

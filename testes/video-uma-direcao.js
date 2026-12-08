@@ -42,21 +42,10 @@ const espiarCamera = (pagina) =>
 
 const pedidos = (pagina) => pagina.evaluate(() => window.__pedidosDeMidia || []);
 
-/** O que a conexão está mandando e recebendo, pelo SDP negociado. */
-const direcoesDoVideo = (pagina) =>
-  pagina.evaluate(() => {
-    const c = window.__conexaoParaTeste;
-    if (!c) return null;
-    return c
-      .getTransceivers()
-      .filter((t) => (t.receiver.track || t.sender.track || {}).kind === "video" ||
-                     (t.mid !== null && t.currentDirection && t.receiver.track))
-      .map((t) => ({
-        tipo: (t.receiver.track || {}).kind || (t.sender.track || {}).kind,
-        direcao: t.currentDirection,
-        temFaixaEnviando: Boolean(t.sender.track),
-      }));
-  });
+// Quem quiser ver o que os dois lados combinaram no SDP: está em
+// `video-no-iphone.js`, que espia isso sem o site precisar expor nada.
+// Aqui havia uma função que lia uma variável global (`__conexaoParaTeste`)
+// que o site nunca criou: nunca foi chamada e nunca teria funcionado.
 
 async function chamar(visitante, nome) {
   await visitante.goto(`${BASE}/visitante`, { waitUntil: "networkidle" });
@@ -149,6 +138,37 @@ async function chamar(visitante, nome) {
       "a imagem está chegando de verdade, com quadro",
       medida.largura > 0 && medida.altura > 0 && !medida.pausado,
       JSON.stringify(medida),
+    );
+
+    // O tamanho na tela é o ponto da função: num círculo de 112 pixels,
+    // que era como estava, não se reconhece ninguém. Se alguém encolher
+    // isto sem querer, é aqui que aparece.
+    const caixa = await aoVivo.boundingBox();
+    checar(
+      "o vídeo ocupa a tela, e não um selinho",
+      caixa && caixa.width >= 240 && caixa.height >= 200,
+      caixa ? `${Math.round(caixa.width)}x${Math.round(caixa.height)} px` : "sem caixa",
+    );
+
+    // E o botão de decidir continua alcançável. Medido de verdade, pela
+    // posição na tela: `isVisible()` não serve aqui, porque ele considera
+    // visível um botão que está no ar mas abaixo da dobra — que é
+    // exatamente o defeito que o vídeo grande poderia causar.
+    const abrir = almoxarife.getByRole("button", {
+      name: /Abrir portão e liberar entrada/,
+    });
+    const caixaBotao = await abrir.boundingBox();
+    const alturaDaTela = almoxarife.viewportSize().height;
+    checar(
+      "o botão de abrir o portão cabe na tela sem rolar",
+      caixaBotao &&
+        caixaBotao.y >= 0 &&
+        caixaBotao.y + caixaBotao.height <= alturaDaTela + 1,
+      caixaBotao
+        ? `botão em y=${Math.round(caixaBotao.y)}..${Math.round(
+            caixaBotao.y + caixaBotao.height,
+          )}, tela tem ${alturaDaTela}`
+        : "sem caixa",
     );
   }
 
