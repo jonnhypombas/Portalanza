@@ -144,9 +144,20 @@ que comprar e o que falta confirmar estão em `RECONHECIMENTO-FACIAL.md`.
   transmite a linha inteira. Mesmo motivo de `visitas_documento`.
 - Quem decide é `decidir_acesso`, `security definer`. O leitor se autentica
   com o `segredo` da tabela `leitores`, e esse segredo **não serve para ler
-  nada** — só para perguntar se um código pode passar. `leitores` não tem
-  política alguma: leitor novo é cadastrado à mão no painel do Supabase, na
-  hora de instalar, que é quando o segredo é gerado.
+  nada** — só para perguntar se um código pode passar. Leitor novo é
+  cadastrado à mão no painel do Supabase, na hora de instalar, que é quando
+  o segredo é gerado.
+- **A coluna `leitores.segredo` não tem permissão de leitura para ninguém**
+  (migração 0008): é permissão de coluna do Postgres, então nem
+  `select=*` de funcionário logado a traz — vem 403. Antes isso era feito
+  por uma visão `security definer`, que funcionava mas furava o RLS da
+  tabela e só se entendia raciocinando sobre dono de visão. Se precisar
+  expor mais uma coluna, acrescente ao `grant select (...)`; nunca dê
+  `grant select` na tabela toda.
+- Um segredo vazado **não abre portão**: quem abre é o leitor, agindo sobre
+  a resposta ao pedido dele. Chamando `decidir_acesso` direto, o que se
+  consegue é gravar passagem falsa e sujar a conta de quem está dentro —
+  chato, não perigoso. É por isso que o `device_id` fica preso.
 - O segredo fica preso ao primeiro `device_id` que aparecer. Copiado para
   outro aparelho, para de funcionar.
 - **"A última passagem" se descobre por `passagens.ordem`, nunca por
