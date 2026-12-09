@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DoorOpen,
   Mic,
@@ -10,6 +10,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
+import type { EntradaDaCamera } from "@/lib/chamada";
 import type { Visita } from "@/lib/portaria";
 
 export type EstadoVoz = "conectando" | "falando" | "sem-voz";
@@ -56,11 +57,24 @@ function relogio(segundos: number): string {
  */
 function AoVivo({ video, nome }: { video: MediaStream; nome: string }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  /**
+   * O canal de vídeo foi combinado e o quadro continua vazio.
+   *
+   * Acontece quando a combinação fecha mas os dados não passam — é o caso
+   * de a rede deixar a voz passar e barrar o vídeo. Sem este aviso a tela
+   * fica um retângulo preto e parece defeito do site.
+   */
+  const [semImagem, setSemImagem] = useState(false);
 
   useEffect(() => {
     const elemento = videoRef.current;
     if (!elemento) return;
     elemento.srcObject = video;
+    setSemImagem(false);
+    const prazo = window.setTimeout(
+      () => setSemImagem(!elemento.videoWidth),
+      8000,
+    );
 
     // Sem som: o áudio da conversa sai pelo <audio> do painel. Dois
     // elementos tocando a mesma voz dão eco.
@@ -69,13 +83,19 @@ function AoVivo({ video, nome }: { video: MediaStream; nome: string }) {
     // novo: no iPhone a primeira tentativa pode ser recusada porque ainda
     // não havia imagem para tocar, e uma recusa engolida em silêncio deixa
     // o quadro preto para sempre.
-    const tocar = () => void elemento.play().catch(() => {});
+    const tocar = () => {
+      void elemento.play().catch(() => {});
+      if (elemento.videoWidth) setSemImagem(false);
+    };
     tocar();
     elemento.addEventListener("loadedmetadata", tocar);
     elemento.addEventListener("canplay", tocar);
+    elemento.addEventListener("resize", tocar);
     return () => {
+      window.clearTimeout(prazo);
       elemento.removeEventListener("loadedmetadata", tocar);
       elemento.removeEventListener("canplay", tocar);
+      elemento.removeEventListener("resize", tocar);
     };
   }, [video]);
 
@@ -89,8 +109,12 @@ function AoVivo({ video, nome }: { video: MediaStream; nome: string }) {
         aria-label={`Vídeo ao vivo de ${nome}`}
         className="aspect-square max-h-[40vh] w-full rounded-3xl bg-black/40 object-cover ring-1 ring-inset ring-white/20"
       />
-      <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-brand px-3 py-1 text-xs font-semibold uppercase tracking-wide text-white shadow-botao">
-        ao vivo
+      <span
+        className={`absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wide text-white shadow-botao ${
+          semImagem ? "bg-amber-500" : "bg-brand"
+        }`}
+      >
+        {semImagem ? "imagem não chegou" : "ao vivo"}
       </span>
     </span>
   );
@@ -108,14 +132,38 @@ function AoVivo({ video, nome }: { video: MediaStream; nome: string }) {
  * O ponto todo da tela é este: quem atende decide se abre o portão olhando
  * para a pessoa.
  */
+/**
+ * Por que não há vídeo ao vivo nesta chamada, em uma linha.
+ *
+ * Só aparece na tela de conversa, e só enquanto a imagem não veio. Serve
+ * para a portaria não ficar olhando a foto achando que é a câmera, e para
+ * dar de saber onde o caminho se fechou quando alguém reclamar: sem isto,
+ * "o visitante não ligou a câmera" e "ligou e a imagem não chegou" dão
+ * exatamente a mesma tela, e têm causas opostas.
+ */
+function SemVideo({ combinado }: { combinado: boolean | null }) {
+  const texto =
+    combinado === null
+      ? "conectando o vídeo…"
+      : combinado
+        ? "vídeo combinado, imagem ainda não chegou"
+        : "o visitante não ligou a câmera — esta é a foto do portão";
+  return <p className="text-xs text-white/40">{texto}</p>;
+}
+
 function Identificacao({
   visita,
   foto,
   video,
+  videoCombinado,
+  mostrarPorQueSemVideo = false,
 }: {
   visita: Visita;
   foto?: string | null;
   video?: MediaStream | null;
+  videoCombinado?: boolean | null;
+  /** Só a tela de conversa explica a falta do vídeo; a de toque, não. */
+  mostrarPorQueSemVideo?: boolean;
 }) {
   return (
     <>
@@ -132,6 +180,9 @@ function Identificacao({
         <span className="flex h-28 w-28 items-center justify-center rounded-full bg-white/15 text-4xl font-semibold text-white">
           {iniciais(visita.nome)}
         </span>
+      )}
+      {!video && mostrarPorQueSemVideo && (
+        <SemVideo combinado={videoCombinado ?? null} />
       )}
       <div className="text-center">
         <h1 className="text-3xl font-semibold tracking-tight text-white">
@@ -224,6 +275,8 @@ type PropsEmChamada = {
   foto?: string | null;
   /** A câmera do visitante, quando ele tem e autoriza. */
   video?: MediaStream | null;
+  /** O visitante combinou mandar vídeo? Null enquanto não se sabe. */
+  videoCombinado?: boolean | null;
   estadoVoz: EstadoVoz;
   segundos: number;
   mudo: boolean;
@@ -274,6 +327,7 @@ export function ChamadaEmAndamento({
   visita,
   foto,
   video,
+  videoCombinado,
   estadoVoz,
   segundos,
   mudo,
@@ -296,7 +350,13 @@ export function ChamadaEmAndamento({
         <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-400">
           {rotuloVoz[estadoVoz]}
         </p>
-        <Identificacao visita={visita} foto={foto} video={video} />
+        <Identificacao
+          visita={visita}
+          foto={foto}
+          video={video}
+          videoCombinado={videoCombinado}
+          mostrarPorQueSemVideo
+        />
         <p className="text-sm tabular-nums text-white/45">
           {relogio(segundos)}
         </p>
@@ -481,6 +541,7 @@ export function ConversaVisitante({
   mudo,
   semMicrofone,
   camera,
+  entradaDaCamera,
   estadoVoz,
   precisaToque,
   aoLiberarSom,
@@ -493,6 +554,8 @@ export function ConversaVisitante({
   semMicrofone: boolean;
   /** A câmera do visitante, quando ligou. Null = chamada só de voz. */
   camera?: MediaStream | null;
+  /** Onde a câmera parou, quando não ligou. */
+  entradaDaCamera?: EntradaDaCamera | null;
   estadoVoz: EstadoVoz;
   precisaToque: boolean;
   aoLiberarSom: () => void;
@@ -535,6 +598,19 @@ export function ConversaVisitante({
         {semMicrofone && (
           <p className="max-w-sm rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-200">
             Seu microfone não foi liberado: você ouve, mas não é ouvido.
+          </p>
+        )}
+
+        {/* Quando a câmera não entra, a conversa continua por voz e a obra
+            vê a foto do portão. Dizer isso em voz alta evita a pessoa achar
+            que está sendo vista, e diz de que lado o caminho se fechou. */}
+        {!camera && entradaDaCamera && entradaDaCamera !== "ok" && (
+          <p className="max-w-xs text-center text-xs text-white/40">
+            {entradaDaCamera === "sem-camera"
+              ? "Sua câmera não foi liberada: a obra está vendo a foto que você tirou."
+              : entradaDaCamera === "sem-canal"
+                ? "Esta chamada é só de voz: a obra está vendo a foto que você tirou."
+                : "A câmera não entrou nesta chamada: a obra está vendo a foto que você tirou."}
           </p>
         )}
       </div>

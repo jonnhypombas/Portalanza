@@ -90,13 +90,26 @@ async function atender(almoxarife, nome) {
   return { imagem, voz };
 }
 
-/** Encerra a conversa aberta, para a próxima começar limpa. */
+/**
+ * Fecha a visita RECUSANDO, nunca com "encerrar sem decidir".
+ *
+ * Encerrar sem decidir deixa a visita como "chamando" no banco, e o banco
+ * é o de produção: a chamada de teste continuava tocando no painel da
+ * portaria de verdade, na frente de quem está mesmo no portão. Recusar
+ * resolve a visita e não deixa rastro tocando.
+ */
 async function encerrar(almoxarife) {
-  const botao = almoxarife.getByRole("button", {
+  const recusar = almoxarife.getByRole("button", { name: /^Recusar entrada$/ });
+  if (await recusar.isVisible().catch(() => false)) {
+    await recusar.click();
+    await almoxarife.waitForTimeout(2500);
+    return;
+  }
+  const semDecidir = almoxarife.getByRole("button", {
     name: /Encerrar a conversa sem decidir/,
   });
-  if (await botao.isVisible().catch(() => false)) {
-    await botao.click();
+  if (await semDecidir.isVisible().catch(() => false)) {
+    await semDecidir.click();
     await almoxarife.waitForTimeout(2000);
   }
 }

@@ -29,6 +29,7 @@ import {
   pedirMicrofone,
   servidoresDeVoz,
   type Canal,
+  type EntradaDaCamera,
   type MotivoMicrofone,
   type Sinal,
 } from "@/lib/chamada";
@@ -70,6 +71,9 @@ export default function Visitante() {
    * segue só com voz, sem a tela prometer o que não está acontecendo.
    */
   const [camera, setCamera] = useState<MediaStream | null>(null);
+  /** Onde a câmera parou, para a tela poder dizer. Null = ainda não tentou. */
+  const [entradaDaCamera, setEntradaDaCamera] =
+    useState<EntradaDaCamera | null>(null);
   const [microfoneLiberado, setMicrofoneLiberado] = useState(true);
   const [motivoMic, setMotivoMic] = useState<MotivoMicrofone>("ok");
   const [micBloqueado, setMicBloqueado] = useState(false);
@@ -132,6 +136,7 @@ export default function Visitante() {
     // chama `liberarCamera`. Aqui só se esquece a referência, para a tela
     // parar de desenhar um vídeo que já morreu.
     setCamera(null);
+    setEntradaDaCamera(null);
     setAtendido(false);
     setInicioConversa(null);
     setMudo(false);
@@ -240,11 +245,12 @@ export default function Visitante() {
       // que quem atende abriu, em vez de abrir um canal novo e esperar que
       // os dois se encontrem. Ver `encaixarCamera`.
       const cameraDaChamada = await pedirCamera();
-      const entrou = await encaixarCamera(conexao, cameraDaChamada);
+      const entrada = await encaixarCamera(conexao, cameraDaChamada);
+      setEntradaDaCamera(entrada);
       // A tela só avisa "sua câmera está ligada" se a imagem está indo
       // mesmo. Câmera acesa que não chega a ninguém é pior que nenhuma.
-      setCamera(entrou ? cameraDaChamada : null);
-      if (!entrou) liberarCamera();
+      setCamera(entrada === "ok" ? cameraDaChamada : null);
+      if (entrada !== "ok") liberarCamera();
 
       const resposta = await conexao.createAnswer();
       await conexao.setLocalDescription(resposta);
@@ -498,6 +504,7 @@ export default function Visitante() {
             mudo={mudo}
             semMicrofone={!microfoneLiberado}
             camera={camera}
+          entradaDaCamera={entradaDaCamera}
             estadoVoz={estadoVoz}
             precisaToque={precisaToque}
             aoLiberarSom={() => void liberarSom()}

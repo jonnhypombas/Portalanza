@@ -23,6 +23,7 @@ import {
   capturarMicrofone,
   servidoresDeVoz,
   criarConexao,
+  vaiReceberVideo,
   encerrarConexao,
   ligarAudio,
   type Canal,
@@ -97,6 +98,11 @@ export default function Painel() {
    * conectar, e continua valendo quando o visitante não tem câmera. O vídeo
    * entra por cima depois que a conversa começa.
    */
+  /**
+   * O visitante combinou mandar vídeo? Lido da combinação, não da imagem.
+   * É o que separa "ele não ligou a câmera" de "ligou e nada chegou".
+   */
+  const [videoCombinado, setVideoCombinado] = useState<boolean | null>(null);
   const [videoDoVisitante, setVideoDoVisitante] = useState<MediaStream | null>(
     null,
   );
@@ -146,17 +152,37 @@ export default function Painel() {
     };
   }, [funcionario, recarregar]);
 
+  /**
+   * Chamada parada de pé há tempo demais não é chamada: é fantasma.
+   *
+   * O visitante desiste sozinho em 60 segundos e a tela dele avisa que
+   * ninguém atendeu. Mas se o celular dele morrer antes disso — bateria,
+   * sinal, navegador fechado — ninguém encerra nada e a visita fica
+   * "chamando" NO BANCO PARA SEMPRE, tocando no painel da portaria dias
+   * depois. Pior: a tela mostra a chamada mais antiga primeiro, então uma
+   * dessas fantasmas fica na frente de quem está de verdade no portão, e
+   * quem atende abre conversa com alguém que foi embora.
+   *
+   * 90 segundos dá folga sobre os 60 do visitante e nada além disso.
+   */
+  const aindaTocando = (v: Visita) =>
+    agora - new Date(v.criada_em).getTime() < 90_000;
+
   const chamandoVoce = funcionario
     ? visitas.filter(
         (v) =>
           v.status === "chamando" &&
           v.setor_id === funcionario.setor_id &&
+          aindaTocando(v) &&
           !desistiram.includes(v.id),
       )
     : [];
   const outrasChamadas = funcionario
     ? visitas.filter(
-        (v) => v.status === "chamando" && v.setor_id !== funcionario.setor_id,
+        (v) =>
+          v.status === "chamando" &&
+          v.setor_id !== funcionario.setor_id &&
+          aindaTocando(v),
       )
     : [];
   const dentro = visitas.filter((v) => v.status === "dentro");
@@ -229,6 +255,7 @@ export default function Painel() {
     if (audioRef.current) audioRef.current.srcObject = null;
     setEmChamada(null);
     setVideoDoVisitante(null);
+    setVideoCombinado(null);
     setInicioConversa(null);
     setMudo(false);
     setPrecisaToque(false);
@@ -265,6 +292,7 @@ export default function Painel() {
       // faria o navegador recusar e derrubar a chamada que já estava de pé.
       if (conexao.signalingState !== "have-local-offer") return;
       await conexao.setRemoteDescription(sinal.sdp);
+      setVideoCombinado(vaiReceberVideo(conexao));
       for (const candidato of candidatosRef.current) {
         await conexao.addIceCandidate(candidato).catch(() => {});
       }
@@ -332,10 +360,12 @@ export default function Painel() {
 
     canal.enviar({ tipo: "atendida" });
 
-    const oferta = await conexao.createOffer({
-      offerToReceiveAudio: true,
-      offerToReceiveVideo: true,
-    });
+    // Sem `offerToReceiveAudio`/`offerToReceiveVideo`: são opções antigas,
+    // de antes de existir `addTransceiver`, e aqui são redundantes — a
+    // conexão já abre um canal de áudio e um de vídeo por conta própria.
+    // Misturar os dois jeitos é o tipo de coisa que cada navegador resolve
+    // à sua maneira, e não há por que correr esse risco de graça.
+    const oferta = await conexao.createOffer();
     await conexao.setLocalDescription(oferta);
     canal.enviar({ tipo: "oferta", sdp: oferta });
   }
@@ -403,6 +433,7 @@ export default function Painel() {
           visita={emChamada}
           foto={fotos[emChamada.id]}
           video={videoDoVisitante}
+          videoCombinado={videoCombinado}
           estadoVoz={estadoVoz}
           segundos={
             inicioConversa ? Math.floor((agora - inicioConversa) / 1000) : 0

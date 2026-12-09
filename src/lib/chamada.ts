@@ -135,6 +135,13 @@ export function esquecerServidoresDeVoz() {
  * Segurando a primeira mensagem até o canal estar no ar, a conta fecha: na
  * hora em que o outro lado pode responder, este lado já está escutando.
  */
+/**
+ * Quanto a primeira mensagem espera o canal subir antes de ir assim mesmo,
+ * em milissegundos. Três segundos cobrem a assinatura normal, que leva
+ * décimos, sem travar a chamada quando ela não vem.
+ */
+const ESPERA_PELO_CANAL = 3000;
+
 export function abrirCanal(
   visitaId: string,
   aoReceber: (sinal: Sinal) => void,
@@ -143,29 +150,50 @@ export function abrirCanal(
     config: { broadcast: { self: false } },
   });
 
-  let noAr = false;
+  let liberado = false;
   const esperando: Sinal[] = [];
 
   const despachar = (sinal: Sinal) => {
     void canal.send({ type: "broadcast", event: "sinal", payload: sinal });
   };
 
+  const soltarFila = () => {
+    if (liberado) return;
+    liberado = true;
+    while (esperando.length) despachar(esperando.shift() as Sinal);
+  };
+
+  /**
+   * Esperar é melhor, mas esperar para sempre é pior que não esperar.
+   *
+   * Se o canal não subir — rede ruim, servidor ocupado, assinatura que
+   * falha calada — segurar a fila mata a chamada inteira, e foi o que
+   * aconteceu: sem este prazo, uma chamada em cada três não saía do lugar,
+   * nem voz nem vídeo, sem erro nenhum na tela. Passado o prazo, manda
+   * assim mesmo: mandar funciona por outro caminho, que não depende do
+   * canal estar de pé. Perde-se a garantia de já estar ouvindo, que é o
+   * problema menor.
+   */
+  const prazo = setTimeout(soltarFila, ESPERA_PELO_CANAL);
+
   canal
     .on("broadcast", { event: "sinal" }, ({ payload }) => {
       aoReceber(payload as Sinal);
     })
     .subscribe((estado) => {
-      if (estado !== "SUBSCRIBED" || noAr) return;
-      noAr = true;
-      while (esperando.length) despachar(esperando.shift() as Sinal);
+      // Qualquer desfecho solta a fila: assinou, e estamos ouvindo; ou
+      // falhou, e aí não adianta mesmo continuar esperando.
+      if (estado === "SUBSCRIBED") clearTimeout(prazo);
+      soltarFila();
     });
 
   return {
     enviar: (sinal) => {
-      if (noAr) despachar(sinal);
+      if (liberado) despachar(sinal);
       else esperando.push(sinal);
     },
     fechar: () => {
+      clearTimeout(prazo);
       void supabase.removeChannel(canal);
     },
   };
@@ -318,6 +346,13 @@ export function liberarMicrofone() {
  */
 const BANDA_DO_VIDEO = 250_000;
 
+/**
+ * Quanto a chamada espera pela câmera antes de seguir só com voz, em
+ * milissegundos. Oito segundos dá tempo de a pessoa tocar em "Permitir" e
+ * não deixa a conversa parada se a janelinha ficar aberta sem resposta.
+ */
+const ESPERA_PELA_CAMERA = 8000;
+
 let cameraGuardada: MediaStream | null = null;
 
 function temVideoVivo(faixas: MediaStream | null): boolean {
@@ -343,7 +378,7 @@ export async function pedirCamera(): Promise<MediaStream | null> {
   if (temVideoVivo(cameraGuardada)) return cameraGuardada;
 
   try {
-    const camera = await navigator.mediaDevices.getUserMedia({
+    const pedido = navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: "user",
         width: { ideal: 480 },
@@ -354,6 +389,29 @@ export async function pedirCamera(): Promise<MediaStream | null> {
       },
       audio: false,
     });
+
+    // A chamada não pode ficar refém da câmera. No celular, este pedido
+    // pode abrir uma janelinha de autorização que a pessoa não vê, porque
+    // ela está olhando a tela da conversa — e aí ele fica pendurado para
+    // sempre. Como a resposta da chamada só sai depois daqui, isso levaria
+    // a VOZ junto, que é justamente o que não pode faltar.
+    //
+    // Passados os segundos, seguimos sem imagem. Se a câmera vier depois,
+    // é desligada: ninguém merece a luz da câmera acesa à toa.
+    const camera = await Promise.race([
+      pedido,
+      new Promise<null>((resolver) =>
+        window.setTimeout(() => resolver(null), ESPERA_PELA_CAMERA),
+      ),
+    ]);
+
+    if (!camera) {
+      void pedido
+        .then((atrasada) => atrasada.getTracks().forEach((f) => f.stop()))
+        .catch(() => {});
+      return null;
+    }
+
     cameraGuardada = camera;
     return camera;
   } catch {
@@ -389,6 +447,23 @@ function limitarBanda(remetente: RTCRtpSender) {
 }
 
 /**
+ * Onde a câmera do visitante parou, quando parou.
+ *
+ * Existe para a tela poder DIZER o que houve. Antes isto era um sim/não, e
+ * quando a imagem não chegava na obra não havia como saber de que lado o
+ * caminho tinha se fechado — três hipóteses diferentes davam exatamente a
+ * mesma tela.
+ */
+export type EntradaDaCamera =
+  | "ok"
+  /** O aparelho não deu a câmera: negada, sem câmera, ou ocupada. */
+  | "sem-camera"
+  /** Quem atende não abriu canal de vídeo — está numa versão antiga. */
+  | "sem-canal"
+  /** O canal existia e o navegador recusou encaixar a câmera nele. */
+  | "recusada";
+
+/**
  * Encaixa a câmera do visitante no canal de vídeo que veio na oferta.
  *
  * Chamar **depois** de `setRemoteDescription` e **antes** de `createAnswer`.
@@ -404,14 +479,15 @@ function limitarBanda(remetente: RTCRtpSender) {
  * esperando o `getUserMedia` da câmera terminar, o que num celular leva
  * segundos, e a voz só começava a conectar depois disso.
  *
- * Devolve se a câmera entrou mesmo, para a tela não prometer o que não há.
+ * Devolve onde parou, para a tela não prometer o que não há e para dar de
+ * saber o motivo quando a imagem não chega.
  */
 export async function encaixarCamera(
   conexao: RTCPeerConnection,
   camera: MediaStream | null,
-): Promise<boolean> {
+): Promise<EntradaDaCamera> {
   const faixa = camera?.getVideoTracks()[0];
-  if (!faixa) return false;
+  if (!faixa) return "sem-camera";
 
   // O canal de vídeo que o outro lado abriu: é de vídeo, e ainda não tem
   // nada saindo por ele.
@@ -422,7 +498,7 @@ export async function encaixarCamera(
   // Quem atende não abriu canal de vídeo — está numa versão antiga da
   // página. Não há onde encaixar, e abrir um canal novo agora estragaria a
   // combinação já feita. A conversa segue só com voz.
-  if (!canal) return false;
+  if (!canal) return "sem-canal";
 
   try {
     await canal.sender.replaceTrack(faixa);
@@ -430,10 +506,29 @@ export async function encaixarCamera(
     // isto o navegador responde "inativo" e a imagem não sai.
     canal.direction = "sendonly";
     limitarBanda(canal.sender);
-    return true;
+    return "ok";
   } catch {
-    return false;
+    return "recusada";
   }
+}
+
+/**
+ * O outro lado combinou mandar vídeo?
+ *
+ * Para ler DEPOIS de aplicar a resposta. Diz se a combinação fechou com
+ * vídeo vindo para cá, e é o que separa "o visitante não ligou a câmera"
+ * de "ligou e a imagem não chegou" — duas coisas com causas opostas que,
+ * na tela, eram a mesma coisa.
+ */
+export function vaiReceberVideo(conexao: RTCPeerConnection): boolean {
+  return conexao
+    .getTransceivers()
+    .some(
+      (t) =>
+        t.receiver.track?.kind === "video" &&
+        (t.currentDirection === "recvonly" ||
+          t.currentDirection === "sendrecv"),
+    );
 }
 
 type OpcoesConexao = {
