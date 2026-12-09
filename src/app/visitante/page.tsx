@@ -1,15 +1,38 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCheck, ChevronRight, CircleAlert, CircleX } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { CheckCheck, ChevronRight, CircleAlert, CircleX, QrCode } from "lucide-react";
 import { Cabecalho } from "@/components/Cabecalho";
 import { IconeSetor } from "@/components/IconeSetor";
 import { Aviso, AreaTexto, Botao, Campo, Desfecho } from "@/components/ui";
 import { SETORES, type Setor } from "@/lib/setores";
 import { cpfValido, formatarCpf } from "@/lib/cpf";
+import { telefoneValido } from "@/lib/telefone";
+import {
+  assinarObra,
+  codigoDaObraAgora,
+  codigoNoServidor,
+} from "@/lib/obra";
+import { GuardarObra } from "@/components/GuardarObra";
+import {
+  Turnstile,
+  turnstileLigado,
+  type EstadoTurnstile,
+} from "@/components/Turnstile";
 import { CapturaDeSelfie, type Selfie } from "@/components/CapturaDeSelfie";
-import { cancelarVisita, criarVisita, statusDaVisita } from "@/lib/portaria";
+import {
+  cancelarVisita,
+  criarVisita,
+  recadoDaRecusa,
+  statusDaVisita,
+} from "@/lib/portaria";
 import {
   ChamadaSaindo,
   ConversaVisitante,
@@ -52,6 +75,28 @@ const SEGUNDOS_ATE_DESISTIR = 60;
 export default function Visitante() {
   const [etapa, setEtapa] = useState<Etapa>("setor");
   const [setor, setSetor] = useState<Setor | null>(null);
+  /**
+   * O código da obra, do QR colado no portão.
+   *
+   * `undefined` = ainda não olhou (o desenho do servidor, onde não existe
+   * navegador). `null` = olhou e não achou — e aí não há o que chamar. A
+   * diferença importa: sem ela, a tela pisca "leia o QR" por um instante
+   * para quem tem o código guardado.
+   *
+   * Lido com `useSyncExternalStore`, que é o jeito do React de ler algo que
+   * só existe no navegador sem brigar com o desenho do servidor. A primeira
+   * tentativa foi um `useEffect` com `setState`, e o ESLint reclamou com
+   * razão: aquilo desenha a tela duas vezes toda visita.
+   */
+  const codigoDaObra = useSyncExternalStore(
+    assinarObra,
+    codigoDaObraAgora,
+    codigoNoServidor,
+  );
+  const [fichaTurnstile, setFichaTurnstile] = useState("");
+  const [estadoTurnstile, setEstadoTurnstile] = useState<EstadoTurnstile>(
+    turnstileLigado ? "esperando" : "desligado",
+  );
   const [nome, setNome] = useState("");
   const [empresa, setEmpresa] = useState("");
   const [telefone, setTelefone] = useState("");
@@ -294,11 +339,17 @@ export default function Visitante() {
 
   async function chamar(evento: React.FormEvent) {
     evento.preventDefault();
-    if (!setor) return;
+    if (!setor || !codigoDaObra) return;
 
     // Conferido aqui só para avisar antes; quem recusa de verdade é o banco.
     if (!cpfValido(cpf)) {
       setErro("Esse CPF não existe. Confira os números e tente de novo.");
+      return;
+    }
+    if (!telefoneValido(telefone)) {
+      setErro(
+        "Escreva o telefone com DDD: 10 dígitos para fixo, 11 para celular.",
+      );
       return;
     }
     if (!selfie) {
@@ -323,7 +374,8 @@ export default function Visitante() {
     setMicrofoneLiberado(pedido.microfone !== null);
     setMotivoMic(pedido.motivo);
 
-    const id = await criarVisita({
+    const chamada = await criarVisita({
+      obra: codigoDaObra,
       nome,
       empresa,
       telefone,
@@ -331,14 +383,16 @@ export default function Visitante() {
       setor_id: setor.id,
       cpf,
       selfie: selfie.blob,
+      turnstile: fichaTurnstile,
     });
 
-    if (!id) {
-      setErro("Não foi possível chamar agora. Tente novamente.");
+    if (!chamada.ok) {
+      setErro(recadoDaRecusa(chamada.motivo));
       setEnviando(false);
       return;
     }
 
+    const id = chamada.id;
     visitaId.current = id;
     canalRef.current = abrirCanal(id, (sinal) => void aoReceberSinal(sinal));
     setAtendido(false);
@@ -350,8 +404,55 @@ export default function Visitante() {
     setEtapa("chamando");
   }
 
+  // Ainda não olhou se existe código guardado. Um instante, e sem piscar
+  // "leia o QR" na cara de quem tem o código.
+  if (codigoDaObra === undefined) {
+    return <main className="mx-auto w-full max-w-md flex-1 px-5 py-8" />;
+  }
+
+  /*
+   * Sem código da obra não há chamada.
+   *
+   * É este o conserto do "site aberto para o mundo": antes, qualquer um com
+   * o endereço fazia a portaria tocar de onde quisesse. O código vem do QR
+   * colado no portão e fica guardado no navegador — ver src/lib/obra.ts.
+   */
+  if (codigoDaObra === null) {
+    return (
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 py-8">
+        <Desfecho
+          tom="alerta"
+          icone={<QrCode size={38} strokeWidth={2.2} aria-hidden />}
+          titulo="Leia o QR do portão"
+          acoes={
+            <>
+              <Aviso tom="info">
+                Em último caso, use o telefone fixado no portão.
+              </Aviso>
+              <Link
+                href="/"
+                className="text-center text-sm font-medium text-suave underline decoration-dotted underline-offset-4"
+              >
+                Voltar ao início
+              </Link>
+            </>
+          }
+        >
+          <p className="text-[0.975rem] leading-relaxed text-suave text-balance">
+            Para chamar alguém da obra, aponte a câmera do celular para o QR
+            colado no portão. Ele abre esta mesma tela já ligada à obra certa.
+          </p>
+        </Desfecho>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-7 px-5 py-8">
+      {/* Guarda o código que veio no endereço, para o visitante não precisar
+          ler o QR de novo depois de recarregar a página. Não desenha nada. */}
+      <GuardarObra />
+
       <audio ref={audioRef} autoPlay playsInline className="hidden" />
 
       {etapa === "setor" && (
@@ -433,6 +534,12 @@ export default function Visitante() {
               placeholder="(00) 00000-0000"
               required
               minLength={8}
+              aria-invalid={telefone.length > 0 && !telefoneValido(telefone)}
+              dica={
+                telefone.length >= 10 && !telefoneValido(telefone)
+                  ? "Com DDD: 10 dígitos para fixo, 11 para celular."
+                  : "Com DDD. É por ele que a portaria liga de volta."
+              }
             />
 
             <Campo
@@ -486,8 +593,29 @@ export default function Visitante() {
               </p>
             )}
 
-            <Botao type="submit" disabled={enviando} className="mt-1">
-              {enviando ? "Chamando…" : `Chamar ${setor.nome}`}
+            {/*
+              O desafio da Cloudflare. Não desenha nada quando não há chave
+              configurada, e some sozinho se o script não carregar — ver o
+              comentário no alto de src/app/api/chamar/route.ts: a campainha
+              não pode depender de um script de terceiro ter baixado.
+            */}
+            <Turnstile
+              aoMudar={(ficha, estado) => {
+                setFichaTurnstile(ficha);
+                setEstadoTurnstile(estado);
+              }}
+            />
+
+            <Botao
+              type="submit"
+              disabled={enviando || estadoTurnstile === "esperando"}
+              className="mt-1"
+            >
+              {enviando
+                ? "Chamando…"
+                : estadoTurnstile === "esperando"
+                  ? "Conferindo…"
+                  : `Chamar ${setor.nome}`}
             </Botao>
           </form>
         </>

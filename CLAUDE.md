@@ -97,6 +97,173 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   `0003_politica_cancelar_visita.sql`, corrigido em `0004`). Hoje são quatro
   funções `security definer`: `status_da_visita`, `cancelar_visita`,
   `abrir_visita` e `selfie_permitida`.
+- **`grant` de coluna só vale depois de `revoke all`.** O Supabase tem
+  privilégio padrão para tabela nova em `public`: no instante do
+  `create table`, `anon` e `authenticated` já ganharam tudo. Um
+  `grant select (a, b)` depois disso SOMA, não substitui — a tabela segue
+  inteira aberta. Foi o que aconteceu com `obras` na 0009 e consertou-se na
+  0014: o comentário dizia que o `codigo` ficava de fora, e a API entregava.
+  Em tabela nova, o `revoke` não é opcional.
+- **`TRUNCATE` não passa por política nenhuma.** Quem tem a permissão limpa a
+  tabela, RLS ligada ou não. A 0009 tirou de `anon` e `authenticated` em
+  todas as tabelas; não devolva.
+- O estado das permissões hoje (depois das 0009, 0011, 0014 e 0016):
+  `anon` não tem permissão em tabela nenhuma — só executa funções.
+  `authenticated` lê `visitas`, `funcionarios`, `passagens`, as duas visões,
+  quatro colunas de `obras` e nove de `leitores`; escreve apenas em
+  `trabalhadores` e `trabalhadores_no_leitor`, e lá a política exige
+  administrador. Em `visitas_documento` (o CPF) ninguém tem permissão: só as
+  funções `security definer` chegam nele.
+
+## Obra, papéis e decisões (migrações 0009 a 0016)
+
+Esta leva de migrações respondeu a seis furos. `testes/seguranca-do-banco.js`
+confere todos eles pela API, entrando de verdade com cada conta — a pergunta
+nunca é "a tela esconde o botão?", é "a API deixa?". Foi ele que achou dois
+defeitos que o código não mostrava: o código da obra vazando (0014) e o
+portão inteiro parado (0015).
+
+### Uma obra por canteiro (0009)
+
+`obras` com `obra_id` em `visitas`, `funcionarios`, `trabalhadores`,
+`leitores` e `passagens`, e toda política de leitura comparando com
+`minha_obra()`. Sem isso, duas obras no mesmo banco significam o almoxarife
+de um canteiro lendo o cadastro do outro.
+
+- `minha_obra()`, `sou_administrador()` e `obra_do_leitor()` são
+  `security definer` **porque a tabela de funcionários tem política por
+  obra**: lidas como o usuário, as consultas se morderiam a cauda.
+- `funcionarios`, `trabalhadores` e `leitores` têm `default obra_padrao()`,
+  que é a obra ativa mais antiga. Quando existir uma segunda obra, "a mais
+  antiga" deixa de ser a resposta certa e esses `default` têm de sair.
+- `visitas` e `passagens` NÃO têm padrão de propósito: quem grava ali é
+  função, e função que não soube a obra deve falhar, não chutar.
+- **Função nova que grava em tabela com coluna nova tem de ser atualizada na
+  mesma migração.** A 0009 pôs `obra_id not null` em `passagens` e esqueceu
+  `decidir_acesso`: todo rosto reconhecido no portão passou a dar 503, o que
+  joga o aparelho em contingência — ou seja, a obra abrindo o portão pelo
+  cadastro de ontem, com o banco "funcionando". Consertado na 0015.
+
+### Papel de administrador (0010)
+
+`funcionarios.papel` é `funcionario` ou `administrador`. Só administrador
+grava em `trabalhadores`, em `trabalhadores_no_leitor` e no balde `rostos`.
+Antes, qualquer funcionário logado editava o ASO de qualquer um e trocava a
+foto que o leitor usa para reconhecer.
+
+- Não existe papel de Postgres que resolva isto: no Supabase todo mundo que
+  faz login é o mesmo papel do banco, `authenticated`. Quem diferencia as
+  pessoas é a tabela `funcionarios`.
+- **Quem é administrador é dado, não estrutura.** Começa na segurança do
+  trabalho (`marcos@obra.com`), que é quem responde por ASO, NR-18 e NR-35 —
+  exatamente o que a tabela guarda. Muda com um UPDATE.
+- A foto em `rostos/<id do trabalhador>/...` exige que o trabalhador já
+  exista e seja da obra de quem envia (`rosto_da_minha_obra`). Consequência:
+  cadastra primeiro, manda o rosto depois.
+
+### Decisão de visita só do próprio setor (0011)
+
+Não existe mais UPDATE direto em `visitas`: nem política, nem permissão. Tudo
+passa por `decidir_visita(id, 'liberar' | 'recusar' | 'saida' |
+'desistencia')`.
+
+- **O navegador não manda mais o id de quem decide.** Quem descobre é o banco,
+  por `auth.uid()`. Antes, `autorizarEntrada(id, funcionarioId)` mandava o id
+  do aparelho: trocando o número, a liberação aparecia no nome de outra
+  pessoa. Num registro de portaria isso é o pior defeito possível — o papel
+  fica certo e a assinatura, errada.
+- A função também confere o status: liberar e recusar só valem em `chamando`,
+  saída só em `dentro`. Antes, dois toques gravavam duas vezes.
+- O painel continua MOSTRANDO as chamadas dos outros setores (é de propósito,
+  para alguém poder avisar), mas o botão de liberar saída só aparece para o
+  setor que recebeu a visita. Botão que o banco vai recusar é pior que botão
+  nenhum: quem toca acha que registrou e vai embora.
+
+### Freio na tela do visitante (0012)
+
+Antes, /visitante aberto de qualquer lugar do mundo tocava a portaria, sem
+limite. Agora são três camadas, e vale saber a força de cada uma:
+
+1. **Código da obra**, no QR colado no portão, conferido pelo banco. Não é
+   senha — está impresso num cartaz. Garante que, para chamar, foi preciso
+   estar no portão alguma vez. Fica guardado no `localStorage` de propósito
+   (`src/lib/obra.ts`): o visitante que volta amanhã não vai procurar o
+   cartaz de novo.
+2. **5 chamadas por telefone por hora e 40 na obra por hora**, no banco. O
+   telefone é normalizado só para dígitos — sem isso, mudar a pontuação
+   driblava o limite. Por isso o telefone passou a exigir DDD (10 ou 11
+   dígitos): sem DDD, números de pessoas diferentes viram o mesmo e o limite
+   pune quem não devia.
+3. **Cloudflare Turnstile**, em `/api/chamar`. **É a camada mais fraca, e é
+   honesto dizer por quê:** a chave publicável do Supabase está no HTML do
+   site, então quem souber ler a página chama `abrir_visita` direto, sem
+   passar pela rota. O Turnstile encarece o programa automático que usa a
+   tela normal; quem segura de verdade são as duas camadas de cima.
+   E a rota é TOLERANTE com a ficha ausente: ficha inválida é recusada, ficha
+   nenhuma passa. Se o script da Cloudflare não baixar no 4G da obra, a
+   campainha tem de funcionar — mesma escolha da selfie, que também não
+   segura a chamada quando falha.
+
+### Modo demonstração desligado em produção (0010 do lado do site)
+
+`next.config.ts` calcula `NEXT_PUBLIC_MODO_DEMONSTRACAO` na hora de compilar:
+ligado em tudo, menos quando `VERCEL_ENV=production`. Dá para forçar com
+`PORTALANZA_DEMONSTRACAO=1` ou `=0`.
+
+Em produção, /funcionario perde o formulário de matrícula — que aceitava
+qualquer número de 4 dígitos e mostrava "Entrada liberada" sem conferir nada
+e sem registrar passagem alguma. Numa obra, isso ensina todo mundo a confiar
+numa liberação que não existe, e que não deixa rastro para descobrir depois
+quem entrou.
+
+`SeloDemonstracao` também não desenha nada com o modo desligado, como rede de
+segurança — mas o selo sozinho não basta: a tela que finge tem de desaparecer
+também, e não só o aviso de que ela finge.
+
+### Saída automática no fim do dia (0013)
+
+`fechar_o_dia()`, agendada com `pg_cron` para 02:50 UTC (23:50 de Brasília),
+tira de dentro quem ficou:
+
+- visitante vira `saiu` com `saida_automatica = true`. A marca existe para o
+  registro não mentir: ninguém liberou essa saída. "Não sabemos" tem de ser
+  diferente de "o Carlos liberou".
+- trabalhador ganha passagem de saída com motivo `fim_do_dia`, no mesmo
+  portão da entrada e com `leitor_id` nulo.
+
+Sem isso, trabalhador cuja última passagem foi uma entrada fica dentro para
+sempre, e no dia seguinte `decidir_acesso` recusa a entrada dele com "Você já
+está dentro" — o portão travando na cara de quem vem trabalhar. 23:50 e não
+18:00 porque hora extra em obra é comum, e tirar alguém de dentro enquanto
+ele trabalha cria o defeito inverso: ele tenta sair e ouve "sem registro de
+entrada".
+
+`fechar_o_dia` é revogada de `public`, `anon` e `authenticated`: tira todo
+mundo de dentro de uma vez, não é para ficar na mão de quem faz login. Só a
+tarefa agendada, que roda como `postgres`, a chama. Rodar duas vezes seguidas
+não faz nada na segunda.
+
+### Rodar os testes depois disto
+
+`testes/obra.js` guarda o que os testes do visitante precisam saber. O código
+da obra **não está escrito em arquivo nenhum do repositório**, de propósito:
+é dado de um banco específico.
+
+```bash
+# no Supabase: select codigo from obras;
+OBRA=<codigo> node testes/seguranca-do-banco.js
+OBRA=<codigo> BASE=http://localhost:3100 node testes/foto-na-chamada.js
+```
+
+- O telefone de teste é sorteado a cada execução. Com número fixo, a primeira
+  rodada gastava as 5 do limite e a segunda falhava em todas — o teste
+  acusando defeito no limite que estava funcionando.
+- O limite de 40 por hora da obra não tem como escapar: rodando a bateria
+  inteira umas três vezes na mesma hora, as últimas chamadas batem nele.
+- `seguranca-do-banco.js` cria e apaga um trabalhador. O CPF dele
+  (`39053344705`) **não pode coincidir com nenhum de `fixtures.sql`**: a
+  primeira versão usava o CPF do "TESTE Joao da Silva" e a limpeza apagava o
+  João calado, porque `passagens.trabalhador_id` é `ON DELETE SET NULL`.
 
 ## CPF e foto do visitante (migração 0005)
 
@@ -379,6 +546,24 @@ que comprar e o que falta confirmar estão em `RECONHECIMENTO-FACIAL.md`.
   `PortariaObra2026`, igual para todas. Precisa ser trocada antes do uso real.
 - A proteção contra senhas vazadas (HaveIBeenPwned) está desligada no projeto
   Supabase e só pode ser ligada no painel, pelo dono da conta.
+- O Cloudflare Turnstile só funciona com as duas chaves configuradas
+  (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` na Vercel e `TURNSTILE_SECRET_KEY` no
+  servidor). Sem elas o desafio simplesmente não aparece e a chamada segue —
+  é inerte, não quebrado, igual às credenciais do retransmissor de voz.
+- O Turnstile é contornável por quem chama `abrir_visita` direto com a chave
+  publicável, que está no HTML do site. Fechar isso exige a rota falar com o
+  banco com uma credencial que o navegador não tem (chave de serviço, ou um
+  segredo do site guardado em `obras`) e revogar `abrir_visita` de `anon`.
+  Não foi feito: custa uma variável de ambiente nova e, enquanto não for, os
+  limites por hora são a barreira de verdade.
+- O verificador do Supabase ainda aponta cinco funções `security definer`
+  executáveis sem login: `abrir_visita`, `cancelar_visita`,
+  `status_da_visita`, `selfie_permitida` e `decidir_acesso`. Todas são de
+  propósito — o visitante não tem login e o leitor do portão também não.
+  `cancelar_visita` e `status_da_visita` precisam continuar executáveis por
+  `authenticated` também: o cliente do Supabase é compartilhado, então quem
+  está logado no painel e abre /visitante no mesmo navegador chama essas
+  funções como `authenticated`, não como `anon`.
 
 ## Público-alvo
 

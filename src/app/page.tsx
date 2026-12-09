@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronRight, ScanFace, UserRound } from "lucide-react";
 import { Marca } from "@/components/Marca";
+import { GuardarObra } from "@/components/GuardarObra";
 
 const cartao =
   "group flex items-center gap-4 rounded-3xl p-5 text-left transition duration-150 active:scale-[0.985]";
@@ -8,6 +9,10 @@ const cartao =
 export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-9 px-5 pb-10 pt-14">
+      {/* Guarda o ?obra= do QR, para o cartaz do portão poder apontar para
+          cá e não só para /visitante. Não desenha nada. */}
+      <GuardarObra />
+
       <header className="flex flex-col items-center text-center">
         <Marca tamanho={72} />
         <h1 className="mt-5 text-4xl font-bold tracking-[-0.03em]">

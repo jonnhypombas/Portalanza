@@ -27,6 +27,8 @@
 const { chromium, webkit, devices } = require("playwright");
 
 const BASE = process.env.BASE || "http://localhost:3100";
+
+const { telaDoVisitante, telefoneDoTeste } = require("./obra");
 const IPHONE = process.env.IPHONE || "visitante";
 const SELO = Date.now().toString(36).slice(-4).toUpperCase();
 
@@ -129,11 +131,11 @@ const combinacao = (pagina) =>
   await almoxarife.waitForTimeout(2000);
 
   const NOME = `Iphone ${IPHONE[0].toUpperCase()}${SELO}`;
-  await visitante.goto(`${BASE}/visitante`, { waitUntil: "networkidle" });
+  await visitante.goto(telaDoVisitante(BASE), { waitUntil: "networkidle" });
   await visitante.getByRole("button", { name: /Almoxarifado/ }).click();
   await visitante.getByLabel("Seu nome").fill(NOME);
   await visitante.getByLabel(/Empresa/).fill("Cimentos Vale");
-  await visitante.getByLabel("Telefone").fill("(11) 98888-1234");
+  await visitante.getByLabel("Telefone").fill(telefoneDoTeste());
   await visitante.getByLabel("Motivo da visita").fill("Entrega de cimento");
   await visitante.getByLabel("CPF").fill("52998224725");
 

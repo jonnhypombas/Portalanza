@@ -6,7 +6,14 @@
  * - o visitante não tem login e só consegue abrir uma chamada;
  * - para saber se foi liberado, ele consulta a função status_da_visita,
  *   que devolve apenas o status da visita dele, nunca a tabela inteira;
- * - ver a lista e decidir entrada e saída exige funcionário autenticado.
+ * - ver a lista exige funcionário autenticado, e ele só vê a própria obra;
+ * - decidir entrada e saída exige funcionário autenticado DO SETOR da
+ *   visita, e passa por `decidir_visita` — não existe mais UPDATE direto na
+ *   tabela. Ver a migração 0011.
+ *
+ * Nenhuma função daqui manda o id de quem está decidindo. Quem descobre
+ * isso é o banco, pelo login (`auth.uid()`). Enquanto o navegador mandava,
+ * dava para assinar a liberação com o nome de outra pessoa.
  */
 
 import { supabase } from "./supabase";
@@ -20,6 +27,7 @@ export type StatusVisita =
 
 export type Visita = {
   id: string;
+  obra_id: string;
   nome: string;
   empresa: string | null;
   telefone: string;
@@ -31,20 +39,35 @@ export type Visita = {
   autorizada_por: string | null;
   saida_em: string | null;
   saida_liberada_por: string | null;
+  /**
+   * A saída foi do fim do dia, não de alguém que liberou.
+   *
+   * Existe para o registro não mentir: `saida_liberada_por` nulo com isto
+   * ligado quer dizer "ninguém liberou, o sistema fechou o dia às 23:50".
+   * Ver `fechar_o_dia` na migração 0013.
+   */
+  saida_automatica: boolean;
   /** Tem foto no balde `selfies`, em `<id>/selfie.jpg`. */
   tem_selfie: boolean;
 };
 
+/** Quem pode gravar o cadastro de trabalhadores e as fotos dos rostos. */
+export type Papel = "funcionario" | "administrador";
+
 export type Funcionario = {
   id: string;
   usuario_id: string;
+  obra_id: string;
   nome: string;
   setor_id: string;
   telefone: string | null;
   ativo: boolean;
+  papel: Papel;
 };
 
 export type NovaVisita = {
+  /** O código da obra, lido do QR do portão. Ver src/lib/obra.ts. */
+  obra: string;
   nome: string;
   empresa: string;
   telefone: string;
@@ -54,7 +77,43 @@ export type NovaVisita = {
   cpf: string;
   /** A foto recém-tirada. Vai para o armazenamento depois da visita existir. */
   selfie: Blob | null;
+  /** A ficha do Cloudflare Turnstile, ou "" quando não houver. */
+  turnstile: string;
 };
+
+/** Por que o banco (ou a rota) recusou abrir a chamada. */
+export type MotivoRecusa =
+  | "obra_desconhecida"
+  | "cpf_invalido"
+  | "telefone_invalido"
+  | "muitas_do_telefone"
+  | "muitas_da_obra"
+  | "turnstile_recusou"
+  | "falhou";
+
+export type Chamada =
+  | { ok: true; id: string }
+  | { ok: false; motivo: MotivoRecusa };
+
+/** O que dizer à pessoa que está no portão, em cada recusa. */
+export function recadoDaRecusa(motivo: MotivoRecusa): string {
+  switch (motivo) {
+    case "obra_desconhecida":
+      return "Este endereço não está ligado a nenhuma obra. Leia o QR colado no portão.";
+    case "cpf_invalido":
+      return "Esse CPF não existe. Confira os números e tente de novo.";
+    case "telefone_invalido":
+      return "Escreva o telefone com DDD, só números ou com a pontuação — 10 ou 11 dígitos.";
+    case "muitas_do_telefone":
+      return "Este telefone já chamou várias vezes na última hora. Espere um pouco ou use o telefone fixado no portão.";
+    case "muitas_da_obra":
+      return "A portaria está recebendo chamadas demais agora. Espere um pouco ou use o telefone fixado no portão.";
+    case "turnstile_recusou":
+      return "A verificação de segurança não passou. Tente de novo.";
+    default:
+      return "Não foi possível chamar agora. Tente novamente.";
+  }
+}
 
 // ------------------------------------------------------------------- acesso
 
@@ -101,35 +160,59 @@ export async function funcionarioAtual(): Promise<Funcionario | null> {
  * Passa por `abrir_visita`, e não por um INSERT: é a função que grava a
  * visita e o CPF na mesma transação, de modo que não exista visita sem
  * documento. O INSERT direto foi fechado na migração 0005 justamente por
- * isso. O id é sorteado aqui, no aparelho, porque o visitante não tem
- * permissão para ler de volta o que gravou.
+ * isso, e na 0009 o visitante perdeu até a permissão de encostar na tabela.
+ * O id é sorteado aqui, no aparelho, porque o visitante não tem permissão
+ * para ler de volta o que gravou.
+ *
+ * E passa por /api/chamar, e não direto pelo banco, por um motivo só: o
+ * desafio do Turnstile precisa ser conferido no servidor, com a chave
+ * secreta. A rota confere e repassa. Ela não é a barreira — quem recusa de
+ * verdade é o banco, que confere o código da obra e os limites por hora.
  *
  * A foto sobe depois, quando a visita já existe: é a existência dela, com
  * status `chamando`, que autoriza o envio ao armazenamento. Se a foto
  * falhar, a chamada continua — melhor tocar a portaria sem foto do que
  * deixar alguém parado no portão.
  */
-export async function criarVisita(dados: NovaVisita): Promise<string | null> {
+export async function criarVisita(dados: NovaVisita): Promise<Chamada> {
   const id = crypto.randomUUID();
 
-  const { error } = await supabase.rpc("abrir_visita", {
-    p_id: id,
-    p_nome: dados.nome.trim(),
-    p_empresa: dados.empresa.trim() || null,
-    p_telefone: dados.telefone.trim(),
-    p_motivo: dados.motivo.trim(),
-    p_setor_id: dados.setor_id,
-    p_cpf: dados.cpf,
-    p_tem_selfie: Boolean(dados.selfie),
-  });
+  let resposta: Response;
+  try {
+    resposta = await fetch("/api/chamar", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id,
+        obra: dados.obra,
+        nome: dados.nome.trim(),
+        empresa: dados.empresa.trim() || null,
+        telefone: dados.telefone.trim(),
+        motivo: dados.motivo.trim(),
+        setor_id: dados.setor_id,
+        cpf: dados.cpf,
+        tem_selfie: Boolean(dados.selfie),
+        turnstile: dados.turnstile,
+      }),
+    });
+  } catch {
+    return { ok: false, motivo: "falhou" };
+  }
 
-  if (error) return null;
+  const corpo = (await resposta.json().catch(() => null)) as {
+    ok?: boolean;
+    motivo?: string;
+  } | null;
+
+  if (!corpo?.ok) {
+    return { ok: false, motivo: (corpo?.motivo as MotivoRecusa) ?? "falhou" };
+  }
 
   // A foto sobe depois da visita existir, e esperar por ela não atrasa a
   // portaria: quem toca é a linha no banco, que o painel recebe na hora.
   // Falhando, a chamada segue assim mesmo — e quem atende vê as iniciais.
   if (dados.selfie) await enviarSelfie(id, dados.selfie);
-  return id;
+  return { ok: true, id };
 }
 
 /**
@@ -192,53 +275,56 @@ export async function listarVisitas(): Promise<Visita[]> {
   return (data ?? []) as Visita[];
 }
 
-export async function autorizarEntrada(id: string, funcionarioId: string) {
-  return decidir(id, {
-    status: "dentro",
-    autorizada_em: new Date().toISOString(),
-    autorizada_por: funcionarioId,
-  });
-}
+/**
+ * As quatro decisões que um funcionário toma sobre uma visita.
+ *
+ * `desistencia` não é decisão sobre entrar: é encerrar a chamada do lado de
+ * quem atendeu, quando o visitante desliga. É uma rede de segurança — o
+ * visitante também cancela do aparelho dele, mas se aquele pedido se perder
+ * (fechou o navegador, saiu da cobertura, acabou a bateria) a chamada
+ * ficaria tocando para sempre para todo mundo.
+ */
+export type Decisao = "liberar" | "recusar" | "saida" | "desistencia";
 
-export async function recusarEntrada(id: string, funcionarioId: string) {
-  return decidir(id, {
-    status: "recusada",
-    autorizada_em: new Date().toISOString(),
-    autorizada_por: funcionarioId,
-  });
-}
+export type Resultado = { ok: boolean; motivo: string; setor?: string };
 
 /**
- * Encerra a chamada do lado de quem atendeu, quando o visitante desliga.
+ * Libera, recusa, encerra ou libera a saída.
  *
- * É uma rede de segurança: o visitante também cancela do aparelho dele, mas
- * se aquele pedido se perder — ele fechou o navegador, saiu da área de
- * cobertura, acabou a bateria — a chamada ficaria tocando para sempre para
- * todo mundo. Quem atendeu está logado e consegue encerrar.
+ * Note o que NÃO vai nos parâmetros: o id do funcionário. Quem descobre
+ * quem está decidindo é o banco, pelo login. E note o que o banco confere e
+ * esta camada não tem como burlar: a visita tem de ser da mesma obra e do
+ * MESMO SETOR de quem decide, e o status atual tem de permitir a decisão.
+ * Ver a migração 0011.
  */
-export async function registrarDesistencia(id: string) {
-  const { error } = await supabase
-    .from("visitas")
-    .update({ status: "cancelada" })
-    .eq("id", id)
-    .eq("status", "chamando");
-  return error?.message ?? null;
-}
-
-export async function liberarSaida(id: string, funcionarioId: string) {
-  return decidir(id, {
-    status: "saiu",
-    saida_em: new Date().toISOString(),
-    saida_liberada_por: funcionarioId,
+export async function decidirVisita(
+  id: string,
+  decisao: Decisao,
+): Promise<Resultado> {
+  const { data, error } = await supabase.rpc("decidir_visita", {
+    p_id: id,
+    p_decisao: decisao,
   });
+  if (error) return { ok: false, motivo: "falhou" };
+  return (data as Resultado | null) ?? { ok: false, motivo: "falhou" };
 }
 
-async function decidir(id: string, alteracoes: Partial<Visita>) {
-  const { error } = await supabase
-    .from("visitas")
-    .update(alteracoes)
-    .eq("id", id);
-  return error?.message ?? null;
+/** O que mostrar no painel quando a decisão não passou. */
+export function recadoDaDecisao(resultado: Resultado): string {
+  switch (resultado.motivo) {
+    case "outro_setor":
+      return "Esta visita é de outro setor. Quem chamou tem de decidir.";
+    case "outra_obra":
+      return "Esta visita é de outra obra.";
+    case "status_nao_permite":
+      return "Esta visita já foi decidida.";
+    case "sem_funcionario":
+      return "Seu login não está ligado a nenhum funcionário ativo.";
+    case "nao_encontrada":
+      return "Esta visita não existe mais.";
+    default:
+      return "Não foi possível registrar agora. Tente de novo.";
+  }
 }
 
 /** Avisa a cada mudança na tabela de visitas, para o painel se atualizar. */

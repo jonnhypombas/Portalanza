@@ -16,6 +16,8 @@
 const { chromium, devices } = require("playwright");
 
 const BASE = process.env.BASE || "http://localhost:3100";
+
+const { telaDoVisitante, telefoneDoTeste } = require("./obra");
 const SELO = Date.now().toString(36).slice(-4).toUpperCase();
 
 const resultados = [];
@@ -48,11 +50,11 @@ const pedidos = (pagina) => pagina.evaluate(() => window.__pedidosDeMidia || [])
 // que o site nunca criou: nunca foi chamada e nunca teria funcionado.
 
 async function chamar(visitante, nome) {
-  await visitante.goto(`${BASE}/visitante`, { waitUntil: "networkidle" });
+  await visitante.goto(telaDoVisitante(BASE), { waitUntil: "networkidle" });
   await visitante.getByRole("button", { name: /Almoxarifado/ }).click();
   await visitante.getByLabel("Seu nome").fill(nome);
   await visitante.getByLabel(/Empresa/).fill("Cimentos Vale");
-  await visitante.getByLabel("Telefone").fill("(11) 98888-1234");
+  await visitante.getByLabel("Telefone").fill(telefoneDoTeste());
   await visitante.getByLabel("Motivo da visita").fill("Entrega de cimento");
   await visitante.getByLabel("CPF").fill("52998224725");
   await visitante.getByRole("button", { name: "Tirar foto" }).click();

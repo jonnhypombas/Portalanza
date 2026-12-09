@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BellRing, DoorOpen, LogOut, Users } from "lucide-react";
 import { Marca } from "@/components/Marca";
 import {
+  Aviso,
   Avatar,
   Botao,
   Etiqueta,
@@ -33,15 +34,14 @@ import { tocar } from "@/lib/toque";
 import { desbloquearSom, prepararSomNaPrimeiraInteracao } from "@/lib/som";
 import {
   assinarVisitas,
-  autorizarEntrada,
+  decidirVisita,
   funcionarioAtual,
   horaCurta,
-  liberarSaida,
   listarVisitas,
-  recusarEntrada,
-  registrarDesistencia,
+  recadoDaDecisao,
   sair,
   urlDaSelfie,
+  type Decisao,
   type Funcionario,
   type Visita,
 } from "@/lib/portaria";
@@ -61,6 +61,8 @@ export default function Painel() {
   const [visitas, setVisitas] = useState<Visita[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  /** Por que o banco não aceitou a última decisão. Null = nada a dizer. */
+  const [recusa, setRecusa] = useState<string | null>(null);
   // Começa em zero e só recebe a hora depois de montar: durante a geração
   // estática da página não existe "agora".
   const [agora, setAgora] = useState(0);
@@ -277,8 +279,10 @@ export default function Painel() {
       setDesistiram((atuais) => [...atuais, visita.id]);
       desligar(false);
       // Encerra também no banco: se o pedido do visitante não chegou, esta
-      // é a única coisa que impede a chamada de tocar para sempre.
-      await registrarDesistencia(visita.id);
+      // é a única coisa que impede a chamada de tocar para sempre. Quem
+      // chega aqui atendeu a chamada, então é do setor dela — a função no
+      // banco confere isso e recusaria de outro setor.
+      await decidirVisita(visita.id, "desistencia");
       await recarregar();
       return;
     }
@@ -391,17 +395,29 @@ export default function Painel() {
     setMudo(novoMudo);
   }
 
+  /**
+   * Manda a decisão e, se o banco recusar, diz por quê.
+   *
+   * Recusa aqui não é mais só erro de rede: o banco confere o setor. Se a
+   * resposta for "outro_setor", quem tocou o botão precisa saber que a
+   * visita não é dele — e não ficar olhando um botão que não faz nada.
+   */
   async function decidir(
     visita: Visita,
-    acao: (id: string, funcionarioId: string) => Promise<string | null>,
+    decisao: Decisao,
     mostrarConfirmacao = false,
   ) {
     if (!funcionario) return;
     setOcupado(visita.id);
+    setRecusa(null);
     if (emChamada?.id === visita.id) desligar(true);
-    await acao(visita.id, funcionario.id);
+    const resultado = await decidirVisita(visita.id, decisao);
     await recarregar();
     setOcupado(null);
+    if (!resultado.ok) {
+      setRecusa(recadoDaDecisao(resultado));
+      return;
+    }
     if (mostrarConfirmacao) setLiberada(visita);
   }
 
@@ -424,7 +440,7 @@ export default function Painel() {
           foto={fotos[recebendo.id]}
           segundos={segundosDesde(recebendo.criada_em, agora)}
           aoAceitar={() => void aceitar(recebendo)}
-          aoRecusar={() => void decidir(recebendo, recusarEntrada)}
+          aoRecusar={() => void decidir(recebendo, "recusar")}
         />
       )}
 
@@ -443,14 +459,20 @@ export default function Painel() {
           precisaToque={precisaToque}
           aoLiberarSom={() => void liberarSom()}
           aoAlternarMudo={alternarMudo}
-          aoLiberar={() => void decidir(emChamada, autorizarEntrada, true)}
-          aoRecusar={() => void decidir(emChamada, recusarEntrada)}
+          aoLiberar={() => void decidir(emChamada, "liberar", true)}
+          aoRecusar={() => void decidir(emChamada, "recusar")}
           aoEncerrar={() => desligar(true)}
         />
       )}
 
       {liberada && (
         <PortaoLiberado visita={liberada} aoFechar={() => setLiberada(null)} />
+      )}
+
+      {recusa && (
+        <Aviso tom="alerta" role="alert">
+          {recusa}
+        </Aviso>
       )}
 
       <header className="flex items-center gap-3.5">
@@ -563,14 +585,27 @@ export default function Painel() {
                     </p>
                   </div>
                 </div>
-                <Botao
-                  variante="claro"
-                  disabled={ocupado === visita.id}
-                  onClick={() => void decidir(visita, liberarSaida)}
-                >
-                  <DoorOpen size={18} aria-hidden />
-                  Liberar saída
-                </Botao>
+                {/*
+                  O botão só aparece para o setor que recebeu a visita. O
+                  banco recusa de qualquer jeito (ver a migração 0011), e um
+                  botão que o banco vai recusar é pior do que botão nenhum:
+                  quem toca acha que registrou e vai embora.
+                */}
+                {visita.setor_id === funcionario.setor_id ? (
+                  <Botao
+                    variante="claro"
+                    disabled={ocupado === visita.id}
+                    onClick={() => void decidir(visita, "saida")}
+                  >
+                    <DoorOpen size={18} aria-hidden />
+                    Liberar saída
+                  </Botao>
+                ) : (
+                  <p className="px-1 text-xs leading-relaxed text-suave">
+                    A saída é liberada por {nomeSetor(visita.setor_id)}, que
+                    recebeu esta visita.
+                  </p>
+                )}
               </li>
             ))}
           </ul>

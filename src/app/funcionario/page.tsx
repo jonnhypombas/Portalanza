@@ -5,7 +5,8 @@ import { useState } from "react";
 import { CheckCheck, ScanFace } from "lucide-react";
 import { Cabecalho } from "@/components/Cabecalho";
 import { SeloDemonstracao } from "@/components/SeloDemonstracao";
-import { Botao, Desfecho } from "@/components/ui";
+import { Aviso, Botao, Desfecho } from "@/components/ui";
+import { MODO_DEMONSTRACAO } from "@/lib/demonstracao";
 
 export default function Funcionario() {
   const [matricula, setMatricula] = useState("");
@@ -73,42 +74,71 @@ export default function Funcionario() {
         </div>
       </div>
 
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(evento) => {
-          evento.preventDefault();
-          setLiberado(true);
-        }}
-      >
-        <label className="flex flex-col gap-1.5">
-          <span className="px-1 text-sm font-semibold text-foreground/80">
-            Não reconheceu? Digite sua matrícula
-          </span>
-          <input
-            value={matricula}
-            onChange={(e) =>
-              setMatricula(e.target.value.replace(/\D/g, "").slice(0, 8))
-            }
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder="00000"
-            required
-            minLength={4}
-            className="w-full rounded-2xl bg-superficie px-4 py-4 text-center text-2xl font-bold tracking-[0.3em] text-foreground ring-1 ring-inset ring-black/[0.18] outline-none transition placeholder:text-suave/40 focus:ring-2 focus:ring-brand"
-          />
-        </label>
-        <Botao type="submit" disabled={matricula.length < 4}>
-          Liberar entrada
-        </Botao>
-      </form>
+      {/*
+        O FORMULÁRIO DE MATRÍCULA SÓ EXISTE EM DEMONSTRAÇÃO.
+        Ele não confere nada: aceita qualquer número de 4 dígitos e mostra
+        "Entrada liberada". Serve para dar de ver o desenho da tela enquanto
+        o equipamento do portão não existe. No endereço de verdade seria uma
+        tela ensinando a obra a confiar numa liberação que não aconteceu —
+        e que não deixa registro de passagem nenhum, então nem dá para
+        descobrir depois quem entrou. Ver src/lib/demonstracao.ts.
+      */}
+      {MODO_DEMONSTRACAO ? (
+        <>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(evento) => {
+              evento.preventDefault();
+              setLiberado(true);
+            }}
+          >
+            <label className="flex flex-col gap-1.5">
+              <span className="px-1 text-sm font-semibold text-foreground/80">
+                Não reconheceu? Digite sua matrícula
+              </span>
+              <input
+                value={matricula}
+                onChange={(e) =>
+                  setMatricula(e.target.value.replace(/\D/g, "").slice(0, 8))
+                }
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="00000"
+                required
+                minLength={4}
+                className="w-full rounded-2xl bg-superficie px-4 py-4 text-center text-2xl font-bold tracking-[0.3em] text-foreground ring-1 ring-inset ring-black/[0.18] outline-none transition placeholder:text-suave/40 focus:ring-2 focus:ring-brand"
+              />
+            </label>
+            <Botao type="submit" disabled={matricula.length < 4}>
+              Liberar entrada
+            </Botao>
+          </form>
 
-      <SeloDemonstracao texto="qualquer matrícula com 4 dígitos ou mais libera. Nada é conferido ainda." />
+          <SeloDemonstracao texto="qualquer matrícula com 4 dígitos ou mais libera. Nada é conferido ainda." />
 
-      <p className="px-1 text-sm leading-relaxed text-suave">
-        A matrícula digitada é a alternativa para quando o rosto não é
-        reconhecido — chuva, poeira, capacete, máscara ou câmera com defeito.
-        Sem ela, uma falha do equipamento deixa o funcionário parado no portão.
-      </p>
+          <p className="px-1 text-sm leading-relaxed text-suave">
+            A matrícula digitada é a alternativa para quando o rosto não é
+            reconhecido — chuva, poeira, capacete, máscara ou câmera com
+            defeito. Sem ela, uma falha do equipamento deixa o funcionário
+            parado no portão.
+          </p>
+        </>
+      ) : (
+        <>
+          <Aviso tom="info">
+            A entrada de funcionário é pelo totem do portão. Esta tela não
+            libera ninguém.
+          </Aviso>
+
+          <p className="px-1 text-sm leading-relaxed text-suave">
+            Se o rosto não for reconhecido — chuva, poeira, capacete, máscara
+            ou câmera com defeito —, procure a portaria. A liberação pela
+            matrícula vai existir aqui quando estiver ligada ao equipamento e
+            deixando registro de passagem; até lá, não há como liberar por
+            esta tela.
+          </p>
+        </>
+      )}
     </main>
   );
 }

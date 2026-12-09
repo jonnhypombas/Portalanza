@@ -28,6 +28,8 @@
 const { chromium, devices } = require("playwright");
 
 const BASE = process.env.BASE || "http://localhost:3100";
+
+const { telaDoVisitante, telefoneDoTeste } = require("./obra");
 const SELO = Date.now().toString(36).slice(-4).toUpperCase();
 
 const resultados = [];
@@ -42,11 +44,11 @@ async function abrirVisitante(navegador, nome) {
     permissions: ["microphone", "camera"],
   });
   const pagina = await ctx.newPage();
-  await pagina.goto(`${BASE}/visitante`, { waitUntil: "networkidle" });
+  await pagina.goto(telaDoVisitante(BASE), { waitUntil: "networkidle" });
   await pagina.getByRole("button", { name: /Almoxarifado/ }).click();
   await pagina.getByLabel("Seu nome").fill(nome);
   await pagina.getByLabel(/Empresa/).fill("Cimentos Vale");
-  await pagina.getByLabel("Telefone").fill("(11) 98888-1234");
+  await pagina.getByLabel("Telefone").fill(telefoneDoTeste());
   await pagina.getByLabel("Motivo da visita").fill("Entrega de cimento");
   await pagina.getByLabel("CPF").fill("52998224725");
   await pagina.getByRole("button", { name: "Tirar foto" }).click();
