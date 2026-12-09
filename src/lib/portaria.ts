@@ -16,6 +16,7 @@
  * dava para assinar a liberação com o nome de outra pessoa.
  */
 
+import { soltarAssinaturaAoSair } from "./avisos";
 import { supabase } from "./supabase";
 
 export type StatusVisita =
@@ -126,14 +127,46 @@ export async function entrar(email: string, senha: string) {
 }
 
 export async function sair() {
+  // Primeiro solta a assinatura dos avisos, que precisa do login para ser
+  // apagada; depois sai. Na ordem inversa a linha ficaria no banco mandando
+  // chamada para um celular de onde a pessoa já saiu.
+  await soltarAssinaturaAoSair();
   await supabase.auth.signOut();
 }
 
-/** Funcionário ligado ao login atual, ou null se ninguém está logado. */
-export async function funcionarioAtual(): Promise<Funcionario | null> {
+/**
+ * Tem alguém logado neste aparelho? Pergunta só ao próprio aparelho.
+ *
+ * `getSession` lê o que está guardado no navegador e não consulta a
+ * internet — é o que permite esta resposta sair na hora, e sair igual no
+ * meio da obra sem sinal.
+ */
+export async function temSessao(): Promise<boolean> {
+  const { data } = await supabase.auth.getSession();
+  return Boolean(data.session);
+}
+
+/**
+ * O que o painel precisa saber ao abrir.
+ *
+ * ISTO ERA UM `Funcionario | null`, E O NULL ERA UM BUG. Null queria dizer
+ * ao mesmo tempo "ninguém está logado" e "o banco não respondeu", e o
+ * painel tratava os dois do mesmo jeito: mandava para a tela de entrar. Na
+ * obra, onde o 4G cai no subsolo, isso aparecia como "o aplicativo me
+ * desloga sozinho" — e não deslogava nada: a sessão estava guardada no
+ * celular, só a consulta tinha falhado. Agora cada caso tem um nome, e só
+ * `sem-login` manda alguém digitar senha de novo.
+ */
+export type Sessao =
+  | { estado: "sem-login" }
+  | { estado: "sem-resposta" }
+  | { estado: "sem-funcionario" }
+  | { estado: "ok"; funcionario: Funcionario };
+
+export async function sessaoAtual(): Promise<Sessao> {
   const { data: sessao } = await supabase.auth.getSession();
   const usuarioId = sessao.session?.user.id;
-  if (!usuarioId) return null;
+  if (!usuarioId) return { estado: "sem-login" };
 
   const { data, error } = await supabase
     .from("funcionarios")
@@ -141,8 +174,9 @@ export async function funcionarioAtual(): Promise<Funcionario | null> {
     .eq("usuario_id", usuarioId)
     .maybeSingle();
 
-  if (error) return null;
-  return data as Funcionario | null;
+  if (error) return { estado: "sem-resposta" };
+  if (!data) return { estado: "sem-funcionario" };
+  return { estado: "ok", funcionario: data as Funcionario };
 }
 
 // ------------------------------------------------------------------ visitas

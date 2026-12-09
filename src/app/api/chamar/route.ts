@@ -25,7 +25,18 @@
  * que também não segura a chamada quando falha.
  */
 
-import { connection } from "next/server";
+import { after, connection } from "next/server";
+import { avisarSetor } from "@/lib/servidor/avisos";
+
+/**
+ * Quanto tempo esta rota pode ficar de pé.
+ *
+ * A resposta ao visitante sai em menos de um segundo. O que precisa de
+ * tempo é o `after` lá embaixo: ele continua rodando depois da resposta,
+ * insistindo no aviso do celular até 40 segundos. Sem este limite maior a
+ * Vercel cortaria a função no meio e só o primeiro aviso sairia.
+ */
+export const maxDuration = 60;
 
 /**
  * As variáveis são lidas dentro da função, com o nome por parâmetro: escrito
@@ -143,6 +154,26 @@ export async function POST(pedido: Request) {
     if (!resposta.ok) return responder(false, "banco_recusou");
 
     const dados = (await resposta.json()) as { ok?: boolean; motivo?: string };
+
+    /*
+     * A chamada entrou. Agora avisa o celular de quem foi chamado.
+     *
+     * `after` roda isto DEPOIS de a resposta já ter saído, e é o detalhe que
+     * importa: quem está no portão não pode esperar o aviso ser entregue à
+     * Apple para a tela dele sair do "chamando…". E como o aviso insiste por
+     * 40 segundos, esperar por ele travaria a tela do visitante esse tempo
+     * todo — justamente o tempo em que ele precisa estar vendo que a
+     * chamada está tocando.
+     *
+     * Falhar aqui não derruba nada: a visita já está no banco e já apareceu
+     * no painel de quem tem a tela aberta.
+     */
+    if (dados.ok === true) {
+      after(async () => {
+        await avisarSetor(id).catch(() => 0);
+      });
+    }
+
     return responder(dados.ok === true, dados.motivo ?? "banco_recusou");
   } catch {
     return responder(false, "sem_banco");

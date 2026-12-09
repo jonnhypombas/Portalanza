@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ChevronRight, ScanFace, UserRound } from "lucide-react";
 import { Marca } from "@/components/Marca";
 import { GuardarObra } from "@/components/GuardarObra";
+import { AtalhoDoPainel } from "@/components/AtalhoDoPainel";
 
 const cartao =
   "group flex items-center gap-4 rounded-3xl p-5 text-left transition duration-150 active:scale-[0.985]";
@@ -27,6 +28,10 @@ export default function Home() {
       </header>
 
       <nav className="flex flex-col gap-3.5" aria-label="Tipo de acesso">
+        {/* Só aparece para quem está logado. Visitante no portão não vê
+            nada disto. Ver o comentário no alto do componente. */}
+        <AtalhoDoPainel />
+
         <Link
           href="/visitante"
           className={`${cartao} bg-gradient-to-br from-brand to-brand-dark text-white shadow-botao`}

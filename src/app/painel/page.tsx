@@ -35,16 +35,17 @@ import { desbloquearSom, prepararSomNaPrimeiraInteracao } from "@/lib/som";
 import {
   assinarVisitas,
   decidirVisita,
-  funcionarioAtual,
   horaCurta,
   listarVisitas,
   recadoDaDecisao,
   sair,
+  sessaoAtual,
   urlDaSelfie,
   type Decisao,
   type Funcionario,
   type Visita,
 } from "@/lib/portaria";
+import { Avisos } from "@/components/Avisos";
 
 function nomeSetor(id: string) {
   return buscarSetor(id)?.nome ?? id;
@@ -60,6 +61,16 @@ export default function Painel() {
   const [funcionario, setFuncionario] = useState<Funcionario | null>(null);
   const [visitas, setVisitas] = useState<Visita[]>([]);
   const [carregando, setCarregando] = useState(true);
+  /**
+   * O que impediu de abrir o painel, quando não foi falta de login.
+   *
+   * Antes isto não existia e qualquer tropeço virava "vai para a tela de
+   * entrar". Ver o comentário de `sessaoAtual` em src/lib/portaria.ts: o
+   * sintoma na obra era o aplicativo "deslogando sozinho".
+   */
+  const [problema, setProblema] = useState<
+    "sem-resposta" | "sem-funcionario" | null
+  >(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   /** Por que o banco não aceitou a última decisão. Null = nada a dizer. */
   const [recusa, setRecusa] = useState<string | null>(null);
@@ -124,19 +135,53 @@ export default function Painel() {
   // A chamada chega sozinha: o som precisa já estar liberado quando chegar.
   useEffect(() => prepararSomNaPrimeiraInteracao(), []);
 
+  /**
+   * Abre o painel, insistindo quando o banco não responde.
+   *
+   * As cinco tentativas de 3 segundos existem para o elevador e o subsolo:
+   * é lá que o 4G cai justo quando a tela está abrindo. Só `sem-login`
+   * manda digitar senha de novo — e `sem-login` é uma resposta do próprio
+   * celular, que não depende de internet para ser verdade.
+   */
   useEffect(() => {
     let ativo = true;
-    (async () => {
-      const atual = await funcionarioAtual();
+    let tentativas = 0;
+
+    const tentar = async () => {
+      const sessao = await sessaoAtual();
       if (!ativo) return;
-      if (!atual) {
+
+      if (sessao.estado === "ok") {
+        setFuncionario(sessao.funcionario);
+        setProblema(null);
+        await recarregar();
+        if (ativo) setCarregando(false);
+        return;
+      }
+
+      if (sessao.estado === "sem-login") {
         router.replace("/entrar");
         return;
       }
-      setFuncionario(atual);
-      await recarregar();
-      if (ativo) setCarregando(false);
-    })();
+
+      if (sessao.estado === "sem-funcionario") {
+        setProblema("sem-funcionario");
+        setCarregando(false);
+        return;
+      }
+
+      tentativas += 1;
+      if (tentativas < 5) {
+        window.setTimeout(() => {
+          if (ativo) void tentar();
+        }, 3000);
+        return;
+      }
+      setProblema("sem-resposta");
+      setCarregando(false);
+    };
+
+    void tentar();
     return () => {
       ativo = false;
     };
@@ -421,6 +466,38 @@ export default function Painel() {
     if (mostrarConfirmacao) setLiberada(visita);
   }
 
+  if (problema) {
+    return (
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-5 px-5 py-12">
+        <Marca tamanho={56} className="self-center" />
+        {problema === "sem-funcionario" ? (
+          <Aviso tom="alerta" titulo="Seu login não está ligado a um funcionário.">
+            A conta existe, mas ninguém a ligou a um setor desta obra. Quem
+            resolve isso é o administrador, no cadastro de funcionários.
+          </Aviso>
+        ) : (
+          <Aviso tom="erro" titulo="Não foi possível falar com o banco.">
+            Você continua logado — isto é sinal, não senha. Procure um lugar
+            com internet e tente de novo.
+          </Aviso>
+        )}
+        <Botao variante="claro" onClick={() => window.location.reload()}>
+          Tentar de novo
+        </Botao>
+        <button
+          type="button"
+          onClick={async () => {
+            await sair();
+            router.replace("/entrar");
+          }}
+          className="text-center text-sm font-medium text-suave underline decoration-dotted underline-offset-4"
+        >
+          Sair da conta
+        </button>
+      </main>
+    );
+  }
+
   if (carregando || !funcionario) {
     return (
       <main className="flex flex-1 flex-col items-center justify-center gap-5 px-5">
@@ -513,6 +590,10 @@ export default function Painel() {
           </p>
         </div>
       </div>
+
+      {/* Ligar os avisos é a primeira coisa que esta tela tem a oferecer a
+          quem acabou de entrar: sem eles, o painel só serve de tela aberta. */}
+      <Avisos />
 
       {chamandoVoce.length > 1 && (
         <p className="flex items-center gap-2.5 rounded-2xl bg-brand-claro px-4 py-3.5 text-sm font-semibold text-brand-dark ring-1 ring-inset ring-brand/15">

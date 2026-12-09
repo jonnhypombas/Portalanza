@@ -115,7 +115,7 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   administrador. Em `visitas_documento` (o CPF) ninguém tem permissão: só as
   funções `security definer` chegam nele.
 
-## Obra, papéis e decisões (migrações 0009 a 0016)
+## Obra, papéis e decisões (migrações 0009 a 0018)
 
 Esta leva de migrações respondeu a seis furos. `testes/seguranca-do-banco.js`
 confere todos eles pela API, entrando de verdade com cada conta — a pergunta
@@ -238,10 +238,123 @@ está dentro" — o portão travando na cara de quem vem trabalhar. 23:50 e não
 ele trabalha cria o defeito inverso: ele tenta sair e ouve "sem registro de
 entrada".
 
+Desde a **0018** ela também cancela as chamadas presas em `chamando` há mais
+de uma hora. O visitante cujo celular morre antes de desistir deixa a linha
+em `chamando` para sempre: o painel para de mostrar depois de 90 segundos
+(`aindaTocando`), mas o banco segue dizendo que a pessoa está chamando.
+Encontrei três assim, uma do dia anterior. Uma hora de folga para nunca
+encostar numa chamada que esteja tocando de verdade na virada.
+
 `fechar_o_dia` é revogada de `public`, `anon` e `authenticated`: tira todo
 mundo de dentro de uma vez, não é para ficar na mão de quem faz login. Só a
 tarefa agendada, que roda como `postgres`, a chama. Rodar duas vezes seguidas
 não faz nada na segunda.
+
+### Avisos no celular com o app fechado (0017)
+
+O painel só toca com a tela aberta, e na obra ele fica fechado — o engenheiro
+está medindo parede, não olhando celular. Então o visitante toca, espera 60
+segundos e vai embora. A única forma de um site avisar alguém estando fechado
+é Web Push: o aparelho assina um endereço no serviço do próprio fabricante
+(Apple, Google) e o nosso servidor manda a mensagem para lá.
+
+**O QUE O IPHONE DÁ E O QUE NÃO DÁ.** Dá aviso na tela de bloqueio, com som
+de notificação, com o aplicativo fechado. **Não dá para tocar como uma
+ligação**: som próprio, toque contínuo e a tela cheia de "chamada recebida"
+são coisas que o iPhone entrega só a aplicativo nativo, pela porta que o
+WhatsApp usa. Site instalado não alcança essa porta, em nenhuma versão do
+iOS, com truque nenhum. Isso não é falta de tentar — é o teto da tecnologia,
+e qualquer promessa diferente é mentira. O jeito de chegar perto é insistir.
+
+**E só funciona instalado na tela de início.** A Apple não manda notificação
+para site aberto em aba do Safari. É por isso que `src/lib/avisos.ts` tem o
+estado `instalar-primeiro` em vez de dizer "não suportado": dizer "não
+suportado" ali manda a pessoa desistir de algo que funciona.
+
+Como está montado:
+
+- `public/sw.js` — o programinha que fica acordado. **Não guarda cópia do
+  site de propósito**: um service worker com cache faria o painel instalado
+  passar dias numa versão velha do programa, e já é difícil o bastante saber
+  em qual versão cada celular está (é para isso que existe o "versão ..." no
+  pé do painel). Não há `fetch` ali.
+- `assinaturas_push` — endereço do aparelho, as duas chaves dele e o
+  funcionário. **Sem permissão nenhuma para ninguém**, nem anon nem
+  funcionário logado: tudo passa por função. O setor **não** está guardado
+  junto, de propósito — ele muda, e uma cópia velha faria o almoxarife que
+  virou engenheiro continuar recebendo as chamadas do almoxarifado. O setor
+  é lido de `funcionarios` na hora de avisar.
+- `guardar_assinatura` / `apagar_assinatura` — só com login, e o funcionário
+  sai de `auth.uid()`, nunca de parâmetro. `on conflict (endpoint)` porque o
+  endereço é do aparelho, não da pessoa: quem entrar depois naquele celular
+  assume a assinatura.
+- `chaves_do_servidor` + `chave_do_servidor_vale` — a rota do site fala com o
+  banco com a chave publicável, que é a de visitante, e precisa ler endereços
+  que visitante nenhum pode ler. Então apresenta uma chave, como o leitor
+  facial faz com `leitores.segredo`. **O banco guarda só o SHA-256 dela**: a
+  tabela aparece em qualquer cópia de segurança, e cópia de banco circula por
+  mais mãos do que variável de ambiente. A chave mesma só existe na Vercel,
+  em `PORTALANZA_CHAVE_DO_SERVIDOR`.
+- `src/lib/servidor/avisos.ts` — manda o aviso. **Quatro vezes, em 0, 12, 25
+  e 40 segundos**, perguntando ao banco antes de cada repetição se a visita
+  ainda está `chamando`: atendida, recusada ou desistida, para na hora. Os
+  avisos **vencem em 90 segundos** (`TTL`), porque celular sem sinal faz o
+  serviço da Apple guardar a mensagem e entregar depois — e "tem alguém no
+  portão" entregue meia hora depois não é informação, é armadilha. Vão com
+  `urgency: high` e um `topic` por visita, para a repetição substituir a
+  anterior que ainda não foi entregue.
+- Três variáveis, **já configuradas na Vercel e em `.env.local`** (o Marcelo
+  não precisa fazer nada): `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (pública, vai no
+  HTML mesmo), `VAPID_PRIVATE_KEY` e `PORTALANZA_CHAVE_DO_SERVIDOR`. As duas
+  últimas **não podem ser `NEXT_PUBLIC_`**: com a chave privada do VAPID
+  qualquer um manda notificação em nome do Portalanza para os aparelhos
+  assinados. As chaves foram sorteadas aqui e gravadas pela API da Vercel —
+  nunca passaram por conversa nenhuma.
+- `/api/chamar` usa `after()`: a resposta sai para o visitante em meio
+  segundo e o aviso continua insistindo depois disso. Daí o
+  `export const maxDuration = 60` na rota — sem ele a Vercel cortaria a
+  função e só o primeiro aviso sairia.
+- No painel, o cartão de ligar os avisos (`src/components/Avisos.tsx`).
+  **Tem de ser um botão**: o iPhone só mostra o pedido de permissão em
+  resposta a um toque, e chamado de um efeito o pedido é descartado em
+  silêncio — gastando a única chance, porque negado uma vez ele não pergunta
+  mais e só volta pelos Ajustes do aparelho.
+- O que o aviso diz: nome, empresa e setor chamado. **Sem CPF e sem
+  telefone** — aquilo aparece na tela de bloqueio, que qualquer um que pegue
+  o celular lê.
+
+O que ainda não dá para fazer, e por quê: **retirar o aviso quando a chamada
+termina**. Toda mensagem que chega tem de virar um aviso visível, senão a
+Apple cancela a permissão do site depois de algumas vezes. Então mandar um
+"já encerrou" faria barulho de novo, o que é pior do que o aviso velho ficar
+lá. Quem toca nele cai no painel, que mostra a situação de verdade.
+
+### O "ele sai da conta quando eu fecho o app" (não saía)
+
+O Marcelo instalou o site no iPhone e disse que o aplicativo deslogava ao
+fechar. Não deslogava: a sessão estava no celular o tempo todo. Eram três
+coisas somadas:
+
+1. **o aplicativo instalado sempre abre em `start_url`, que é `/`.** De lá o
+   único caminho visível para o painel passava por `/entrar`, que mostrava o
+   formulário de senha sem nem olhar se havia sessão guardada. Quem abria lia
+   "Entrar na sua conta" e concluía, com razão, que tinha sido desconectado.
+   Agora `/entrar` manda para `/painel` quando já há sessão, e
+   `AtalhoDoPainel` mostra "Abrir meu painel" na raiz — e, aberto pelo ícone
+   da tela de início, leva direto ao painel (uma vez por abertura, guardado
+   em `sessionStorage`, senão não haveria como ver a tela do visitante);
+2. **`funcionarioAtual()` devolvia `null` para duas coisas diferentes**:
+   "ninguém está logado" e "o banco não respondeu". O painel mandava os dois
+   para a tela de senha. No subsolo da obra, onde o 4G cai, isso aparecia
+   como deslogar sozinho. Virou `sessaoAtual()`, que devolve `sem-login`,
+   `sem-resposta` ou `sem-funcionario` — e **só `sem-login` manda digitar
+   senha**, que é a única das três que o próprio celular responde sem
+   internet. `sem-resposta` tenta cinco vezes de 3 segundos antes de
+   reclamar, e reclama dizendo "você continua logado, isto é sinal";
+3. `sem-funcionario` não pode redirecionar, ou vira laço com o item 1.
+
+A sessão do Supabase já estava com `persistSession: true` desde o começo.
+Nunca foi o armazenamento.
 
 ### Rodar os testes depois disto
 
@@ -253,7 +366,34 @@ da obra **não está escrito em arquivo nenhum do repositório**, de propósito:
 # no Supabase: select codigo from obras;
 OBRA=<codigo> node testes/seguranca-do-banco.js
 OBRA=<codigo> BASE=http://localhost:3100 node testes/foto-na-chamada.js
+
+# os avisos no celular: sobe o site sozinho, precisa de `npm run build` antes
+OBRA=<codigo> node testes/avisos-no-celular.js
+
+# continuar logado ao fechar e abrir o aplicativo
+BASE=http://localhost:3100 node testes/continuar-logado.js
 ```
+
+`avisos-no-celular.js` merece explicação. Ele levanta um **serviço de
+notificação falso** — um servidor local no papel da Apple — com um par de
+chaves de verdade, e por isso consegue **desembaralhar o aviso** e conferir o
+texto exato que apareceria na tela de bloqueio. Duas coisas aprendidas
+escrevendo ele:
+
+- a biblioteca `web-push` só fala https, sempre, sem opção de desligar — e
+  está certa. Então o serviço falso também é https, com certificado gerado na
+  hora em `/tmp`, e o site é levantado confiando só nele
+  (`NODE_EXTRA_CA_CERTS`). Nada é afrouxado e nenhuma linha do site sabe que
+  aquilo é teste;
+- `urgency` e `topic` são **opções** de `sendNotification`, não cabeçalhos.
+  Postos à mão em `headers`, a biblioteca escreve `Urgency` por cima no fim e
+  o valor some sem avisar. O aparelho falso recebia "normal"; foi o teste que
+  contou.
+- a porta do site é sorteada a cada execução. Era fixa, e quando o teste é
+  interrompido o `next start` sobra rodando órfão — a execução seguinte achava
+  aquela porta respondendo e testava **a versão velha do código**. Levei um
+  tempo bom para entender por que uma correção que estava no arquivo não
+  aparecia no resultado.
 
 - O telefone de teste é sorteado a cada execução. Com número fixo, a primeira
   rodada gastava as 5 do limite e a segunda falhava em todas — o teste
@@ -551,15 +691,21 @@ que comprar e o que falta confirmar estão em `RECONHECIMENTO-FACIAL.md`.
   servidor). Sem elas o desafio simplesmente não aparece e a chamada segue —
   é inerte, não quebrado, igual às credenciais do retransmissor de voz.
 - O Turnstile é contornável por quem chama `abrir_visita` direto com a chave
-  publicável, que está no HTML do site. Fechar isso exige a rota falar com o
-  banco com uma credencial que o navegador não tem (chave de serviço, ou um
-  segredo do site guardado em `obras`) e revogar `abrir_visita` de `anon`.
-  Não foi feito: custa uma variável de ambiente nova e, enquanto não for, os
-  limites por hora são a barreira de verdade.
-- O verificador do Supabase ainda aponta cinco funções `security definer`
+  publicável, que está no HTML do site. **Fechar isso ficou barato com a
+  0017**: já existe `PORTALANZA_CHAVE_DO_SERVIDOR` na Vercel e
+  `chave_do_servidor_vale` no banco, então bastaria `abrir_visita` passar a
+  exigir a chave e ser revogada de `anon` — o site já chama tudo por
+  `/api/chamar`, nada na tela quebraria. Não foi feito porque é decisão do
+  Marcelo e ele ainda não respondeu; enquanto não for, os limites por hora
+  são a barreira de verdade.
+- O verificador do Supabase aponta sete funções `security definer`
   executáveis sem login: `abrir_visita`, `cancelar_visita`,
-  `status_da_visita`, `selfie_permitida` e `decidir_acesso`. Todas são de
-  propósito — o visitante não tem login e o leitor do portão também não.
+  `status_da_visita`, `selfie_permitida`, `decidir_acesso` e, desde a 0017,
+  `assinaturas_da_chamada` e `assinatura_falhou`. Todas são de propósito — o
+  visitante não tem login, o leitor do portão também não, e as duas dos
+  avisos são chamadas pelo servidor do site, que fala com o banco com a
+  chave publicável. As duas últimas **não devolvem nada sem a chave do
+  servidor**: sem ela, a resposta é `chave_invalida` e ponto.
   `cancelar_visita` e `status_da_visita` precisam continuar executáveis por
   `authenticated` também: o cliente do Supabase é compartilhado, então quem
   está logado no painel e abre /visitante no mesmo navegador chama essas

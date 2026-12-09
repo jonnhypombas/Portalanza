@@ -2,8 +2,20 @@ import type { MetadataRoute } from "next";
 
 /**
  * Torna o site instalável na tela de início do celular.
- * É o passo intermediário antes do aplicativo Android nativo: dá ícone,
- * nome e tela cheia sem barra do navegador, mas ainda não toca como ligação.
+ *
+ * NÃO É SÓ APARÊNCIA. Dá ícone, nome e tela cheia sem barra do navegador —
+ * mas no iPhone este arquivo é o que destrava os avisos: a Apple não manda
+ * notificação para site aberto em aba, só para site instalado na tela de
+ * início, e "instalado" quer dizer com manifesto e `display: standalone`.
+ * Sem isto, nada em src/lib/avisos.ts funciona no iPhone.
+ *
+ * O que continua fora de alcance é tocar como uma ligação: som próprio,
+ * toque contínuo, tela cheia de "chamada recebida". Isso o iPhone reserva a
+ * aplicativo nativo, e manifesto nenhum muda.
+ *
+ * `start_url` é a raiz, e não /painel, porque o mesmo site atende o
+ * visitante no portão. Quem já está logado é levado ao painel assim que
+ * abre — ver src/components/AtalhoDoPainel.tsx.
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
