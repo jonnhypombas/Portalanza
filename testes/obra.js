@@ -21,19 +21,30 @@
 
 const FORMATO = /^[a-z0-9]{6,32}$/;
 
-const OBRA = (process.env.OBRA || "").trim().toLowerCase();
+const DO_AMBIENTE = (process.env.OBRA || "").trim().toLowerCase();
 
-if (!FORMATO.test(OBRA)) {
-  console.error(
-    "\n  Falta o código da obra.\n\n" +
-      "  No Supabase:  select codigo from obras;\n" +
-      "  Para rodar:   OBRA=<codigo> node testes/<teste>.js\n",
-  );
-  process.exit(1);
+/**
+ * O código, conferido só na hora em que alguém pede.
+ *
+ * A conferência era feita ao carregar este arquivo, e isso derrubava os
+ * testes que só querem `telefoneDoTeste()` — `visitante-sem-qr.js`, por
+ * exemplo, que existe justamente para o caso de NÃO haver código. Agora
+ * quem não usa o código não precisa dele.
+ */
+function codigoDaObra() {
+  if (!FORMATO.test(DO_AMBIENTE)) {
+    console.error(
+      "\n  Falta o código da obra.\n\n" +
+        "  No Supabase:  select codigo from obras;\n" +
+        "  Para rodar:   OBRA=<codigo> node testes/<teste>.js\n",
+    );
+    process.exit(1);
+  }
+  return DO_AMBIENTE;
 }
 
 /** O endereço da tela do visitante, já com o código da obra. */
-const telaDoVisitante = (base) => `${base}/visitante?obra=${OBRA}`;
+const telaDoVisitante = (base) => `${base}/visitante?obra=${codigoDaObra()}`;
 
 /**
  * Um telefone diferente a cada execução, com DDD e 11 dígitos — o formato
@@ -45,4 +56,11 @@ const telefoneDoTeste = () => {
   return `(11) 9${numero.slice(0, 4)}-${numero.slice(4)}`;
 };
 
-module.exports = { OBRA, telaDoVisitante, telefoneDoTeste };
+module.exports = { telaDoVisitante, telefoneDoTeste };
+
+// `OBRA` como propriedade calculada: quem lê recebe o código conferido,
+// quem não lê não é obrigado a tê-lo no ambiente.
+Object.defineProperty(module.exports, "OBRA", {
+  enumerable: true,
+  get: codigoDaObra,
+});

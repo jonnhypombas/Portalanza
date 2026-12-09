@@ -469,6 +469,24 @@ function abrirVisita(id, telefone, codigo = OBRA) {
     `http ${fecharAdmin.http} ${fecharAdmin.texto.slice(0, 70)}`,
   );
 
+  // ------------------------------------------------- recado, não verificação
+  //
+  // A obra pode estar aberta — aceitando chamada sem o código do QR
+  // (`obras.exige_codigo = false`, migração 0019). Isso é uma escolha, não
+  // um defeito, então não reprova nada aqui. Mas quem roda a bateria de
+  // segurança tem de sair sabendo em que estado o site está: aberta, o
+  // código do QR não protege nada, e quem segura são só os limites por hora.
+  const semQr = await funcao("obra_aberta", null);
+  if (semQr.dados?.ok === true) {
+    console.log(
+      `\nATENÇÃO: a obra "${semQr.dados.nome}" está ABERTA — qualquer pessoa\n` +
+        "com o endereço do site faz a portaria tocar, sem ler o QR. De pé\n" +
+        "continuam o CPF válido, 5 chamadas por telefone/hora e 40 na obra/hora.\n" +
+        "Para voltar a exigir o QR:\n" +
+        "  update obras set exige_codigo = true where nome = '...';",
+    );
+  }
+
   const falhas = resultados.filter((r) => !r).length;
   console.log(
     `\n${resultados.length - falhas}/${resultados.length} verificações passaram`,

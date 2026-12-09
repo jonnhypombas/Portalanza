@@ -279,6 +279,23 @@ export async function urlDaSelfie(id: string): Promise<string | null> {
   return data?.signedUrl ?? null;
 }
 
+/**
+ * Esta obra aceita chamada sem o código do QR?
+ *
+ * Quem decide é o banco, na coluna `obras.exige_codigo` (migração 0019), e
+ * não o site: assim ligar e desligar é um UPDATE, sem publicação nova, e o
+ * código da obra continua só no banco em vez de ir para o HTML.
+ *
+ * Devolve o nome da obra, nunca o código. A tela só precisa saber se pode
+ * mostrar os setores.
+ */
+export async function obraAberta(): Promise<string | null> {
+  const { data, error } = await supabase.rpc("obra_aberta");
+  if (error) return null;
+  const resposta = data as { ok?: boolean; nome?: string } | null;
+  return resposta?.ok ? (resposta.nome ?? "") : null;
+}
+
 /** O visitante acompanha apenas a própria visita, pelo id que recebeu. */
 export async function statusDaVisita(id: string): Promise<StatusVisita | null> {
   const { data, error } = await supabase.rpc("status_da_visita", { p_id: id });

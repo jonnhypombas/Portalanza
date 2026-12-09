@@ -30,6 +30,7 @@ import { CapturaDeSelfie, type Selfie } from "@/components/CapturaDeSelfie";
 import {
   cancelarVisita,
   criarVisita,
+  obraAberta,
   recadoDaRecusa,
   statusDaVisita,
 } from "@/lib/portaria";
@@ -93,6 +94,18 @@ export default function Visitante() {
     codigoDaObraAgora,
     codigoNoServidor,
   );
+
+  /**
+   * Sem código no navegador, esta obra aceita chamada assim mesmo?
+   *
+   * `null` = ainda perguntando ao banco. `true` = pode chamar sem QR.
+   * `false` = exige o QR, e a tela diz isso.
+   *
+   * Quem decide é `obras.exige_codigo`, no banco (migração 0019). O site
+   * não tem nem como saber o código: ele continua só lá. Isso é o que
+   * permite ligar e desligar com um UPDATE, sem publicar nada.
+   */
+  const [obraSemQr, setObraSemQr] = useState<boolean | null>(null);
   const [fichaTurnstile, setFichaTurnstile] = useState("");
   const [estadoTurnstile, setEstadoTurnstile] = useState<EstadoTurnstile>(
     turnstileLigado ? "esperando" : "desligado",
@@ -144,6 +157,24 @@ export default function Visitante() {
       setMicBloqueado(estado === "bloqueado"),
     );
   }, []);
+
+  /*
+   * Sem código guardado, pergunta ao banco se esta obra aceita assim.
+   *
+   * Só pergunta quando não há código: quem chegou pelo QR não paga a ida e
+   * volta. `codigoDaObra === undefined` é o desenho do servidor, onde não
+   * existe navegador nem pergunta a fazer.
+   */
+  useEffect(() => {
+    if (codigoDaObra !== null) return;
+    let valendo = true;
+    void obraAberta().then((nome) => {
+      if (valendo) setObraSemQr(nome !== null);
+    });
+    return () => {
+      valendo = false;
+    };
+  }, [codigoDaObra]);
 
   // Relógio de meio segundo, para os contadores das telas de chamada.
   useEffect(() => {
@@ -339,7 +370,9 @@ export default function Visitante() {
 
   async function chamar(evento: React.FormEvent) {
     evento.preventDefault();
-    if (!setor || !codigoDaObra) return;
+    // Sem `codigoDaObra` a chamada continua valendo: quem resolve a obra é
+    // o banco, pela coluna `exige_codigo` — ver a migração 0019.
+    if (!setor) return;
 
     // Conferido aqui só para avisar antes; quem recusa de verdade é o banco.
     if (!cpfValido(cpf)) {
@@ -375,7 +408,9 @@ export default function Visitante() {
     setMotivoMic(pedido.motivo);
 
     const chamada = await criarVisita({
-      obra: codigoDaObra,
+      // Vazio quando não houve QR. O banco cai na obra aberta, se houver
+      // uma; não havendo, responde `obra_desconhecida` e a tela pede o QR.
+      obra: codigoDaObra ?? "",
       nome,
       empresa,
       telefone,
@@ -410,14 +445,26 @@ export default function Visitante() {
     return <main className="mx-auto w-full max-w-md flex-1 px-5 py-8" />;
   }
 
+  // Sem código, e ainda esperando a resposta do banco sobre esta obra.
+  // Mesmo motivo do caso de cima: não piscar "leia o QR" sem precisar.
+  if (codigoDaObra === null && obraSemQr === null) {
+    return <main className="mx-auto w-full max-w-md flex-1 px-5 py-8" />;
+  }
+
   /*
-   * Sem código da obra não há chamada.
+   * Sem código da obra, e esta obra exige código: não há chamada.
    *
-   * É este o conserto do "site aberto para o mundo": antes, qualquer um com
-   * o endereço fazia a portaria tocar de onde quisesse. O código vem do QR
-   * colado no portão e fica guardado no navegador — ver src/lib/obra.ts.
+   * É esta a barreira do "site aberto para o mundo": com ela, só quem leu o
+   * QR colado no portão faz a portaria tocar. O código fica guardado no
+   * navegador — ver src/lib/obra.ts.
+   *
+   * ELA PODE SER DESLIGADA POR OBRA, no banco, e hoje está desligada para
+   * teste (`obras.exige_codigo = false`, migração 0019). Desligada, esta
+   * tela mostra os setores para qualquer um que abra o endereço — o que é
+   * conveniente para testar e é, honestamente, o site aberto para o mundo
+   * de novo. Quem segura nesse estado são os limites por hora e o CPF.
    */
-  if (codigoDaObra === null) {
+  if (codigoDaObra === null && obraSemQr === false) {
     return (
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 py-8">
         <Desfecho

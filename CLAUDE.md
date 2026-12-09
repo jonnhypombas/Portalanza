@@ -115,7 +115,7 @@ Antes de considerar uma alteração pronta: `npx tsc --noEmit`, `npm run lint` e
   administrador. Em `visitas_documento` (o CPF) ninguém tem permissão: só as
   funções `security definer` chegam nele.
 
-## Obra, papéis e decisões (migrações 0009 a 0018)
+## Obra, papéis e decisões (migrações 0009 a 0019)
 
 Esta leva de migrações respondeu a seis furos. `testes/seguranca-do-banco.js`
 confere todos eles pela API, entrando de verdade com cada conta — a pergunta
@@ -203,6 +203,37 @@ limite. Agora são três camadas, e vale saber a força de cada uma:
    nenhuma passa. Se o script da Cloudflare não baixar no 4G da obra, a
    campainha tem de funcionar — mesma escolha da selfie, que também não
    segura a chamada quando falha.
+
+### A obra pode dispensar o código do QR (0019)
+
+**Estado de hoje: a obra está ABERTA** (`obras.exige_codigo = false`), a
+pedido do Marcelo, para poder testar sem o cartaz do portão. Quem abre
+`/visitante` já vê os setores.
+
+Isso desfaz, enquanto estiver assim, a barreira da 0012: qualquer pessoa com
+o endereço do site faz a portaria tocar, de onde estiver. Continuam de pé o
+CPF válido, as 5 chamadas por telefone por hora, as 40 na obra por hora e o
+Turnstile (quando houver chaves). O risco é incômodo, não vazamento.
+
+Para voltar a exigir o QR, uma linha no SQL Editor:
+
+```sql
+update obras set exige_codigo = true where nome = 'Obra principal';
+```
+
+Por que uma coluna no banco e não uma variável de ambiente no site: com
+variável, o código da obra iria para o HTML — público para sempre — e voltar
+atrás exigiria publicar o site de novo. Na coluna, o código continua só no
+banco e a chave é um UPDATE. A tela pergunta a `obra_aberta()`, que devolve
+**o nome da obra, nunca o código**; e `abrir_visita` com código vazio cai na
+obra aberta, se houver exatamente uma. Exatamente uma, e não "pelo menos
+uma": com duas obras abertas não há como saber para qual portaria a chamada
+deveria ir, e tocar a portaria errada é pior do que pedir o QR.
+
+`exige_codigo` nasce `true`: obra nova exige código, e quem quiser abrir
+desliga explicitamente. `seguranca-do-banco.js` imprime um aviso no fim
+enquanto houver obra aberta, para quem roda a bateria não sair achando que
+está tudo fechado.
 
 ### Modo demonstração desligado em produção (0010 do lado do site)
 
@@ -372,7 +403,14 @@ OBRA=<codigo> node testes/avisos-no-celular.js
 
 # continuar logado ao fechar e abrir o aplicativo
 BASE=http://localhost:3100 node testes/continuar-logado.js
+
+# a tela do visitante sem QR (só passa com a obra aberta)
+BASE=http://localhost:3100 node testes/visitante-sem-qr.js
 ```
+
+`testes/obra.js` confere o `OBRA=` só quando alguém lê o código, e não ao
+carregar o arquivo: `visitante-sem-qr.js` existe justamente para o caso de
+não haver código, e a conferência adiantada o derrubava na partida.
 
 `avisos-no-celular.js` merece explicação. Ele levanta um **serviço de
 notificação falso** — um servidor local no papel da Apple — com um par de
