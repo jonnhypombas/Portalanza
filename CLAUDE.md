@@ -386,3 +386,13 @@ O site será acessado principalmente **pelo celular** de visitantes e de pessoas
 da obra. Toda tela deve ser pensada primeiro para telas pequenas, com áreas de
 toque grandes e pouco texto digitado. Não há aplicativo: é um site aberto no
 navegador do celular.
+
+### Onde o servidor roda
+
+- **`vercel.json` fixa a região em `gru1` (São Paulo).** Sem isso a Vercel
+  punha as funções em `iad1` (Washington) enquanto o banco Supabase está em
+  São Paulo: cada chamada ao banco atravessava o Atlântico duas vezes.
+  Medido na rota do leitor facial, antes: mediana 0,57 s, pior caso 1,86 s.
+  Importa de verdade porque o leitor facial dá um prazo curto para o
+  servidor responder — e o Hikvision dá só 1,5 s, que o pior caso estourava
+  sozinho, sem nem contar a rede da obra.
