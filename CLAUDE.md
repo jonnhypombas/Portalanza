@@ -715,8 +715,10 @@ que comprar e o que falta confirmar estão em `RECONHECIMENTO-FACIAL.md`.
   `SOM:ok MIC:ok REDE:2/1/0 TURN:nao SES:play-and-record` para a pessoa
   repassar. `MIC:` traz o motivo da falha, e `SES:` o tipo da sessão de áudio
   — foi a falta desse campo que escondeu a causa do bug do microfone.
-- Só toca com o painel aberto. Tocar com o app fechado depende de notificação
-  (Web Push), ainda não implementada.
+- O painel aberto toca sozinho. Com o aplicativo fechado, quem avisa é a
+  notificação (Web Push) — ver "Avisos no celular com o app fechado (0017)".
+  Aviso com som, sim; toque contínuo de ligação, não, e isso é teto do
+  iPhone.
 
 ### Pendências de segurança conhecidas
 
